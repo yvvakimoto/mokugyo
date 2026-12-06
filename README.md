@@ -7,7 +7,7 @@
 
 - **BPM 指定**（20〜600）、タップ入力、だんだん速くなる「緩急」、自動停止タイマー
 - **キーボード演奏**: `A`〜`L`、`Z` `X` `C` `V` `N` で各楽器（`Shift` で強打）、`Space` で木魚、`Enter` で開始・停止
-- **型**: 10 種類のプリセット（`1`〜`0` キー）。うち 2 つは全楽器を使った作曲例（「極楽ファンク」、7/8 + 9/8 の変拍子「七九のお勤め・突破」）
+- **型**: 10 種類のプリセット（`1`〜`0` キー）。うち 2 つは全楽器を使った作曲例（「極楽ファンク」、7/8 + 9/8 の変拍子「七九のお勤め・突破」）、3:4:5 ポリリズムの「縄文護摩 ─ 火と森の三密」
 - **URL で型を指定**: `?kata=gokuraku-funk`、`?kata=shichiku&bpm=120` のように開くとその型で始まる。自分で編んだ型も URL に入る（「この型の URL をコピー」）
 - **詳細設定**（右上のボタン）: 楽器 × 拍のグリッドで弱・中・強を打ち込む（最大 32 拍、4 分・8 分・16 分刻み、スウィング）、響き、揺らぎ、緩急、タイマー、楽器ごとの音量・音程
 - **アイコン**: 鳴り物はゆるい顔つきのアイコンで、打つと跳ねたり揺れたりする
@@ -61,7 +61,7 @@ python -m http.server 5173 --directory site   # http://localhost:5173
 
 | 例 | 意味 |
 | --- | --- |
-| `?kata=dokyo` | 型を名前で指定（`dokyo` `hannya-rta`（`hannya` も可） `zazen` `hoyo` `yoru` `kureroku` `kaishiki` `mokugyo` `gokuraku-funk` `shichiku`、番号 `?kata=9` も可） |
+| `?kata=dokyo` | 型を名前で指定（`dokyo` `hannya-rta`（`hannya` も可） `zazen` `hoyo` `yoru` `kureroku` `kaishiki` `mokugyo` `gokuraku-funk` `shichiku` `jomon-goma-trance`、番号 `?kata=9` も可） |
 | `?kata=hoyo&bpm=120` | テンポだけ変える |
 | `?kata=custom&bpm=90&beats=4&sub=4&swing=0.25&s=S.wmm.w.&k=S.....S.` | 自分の型。楽器はキーの小文字（`a`〜`l`）、1 文字 = 1 刻み（`.` なし `w` 弱 `m` 中 `S` 強） |
 
