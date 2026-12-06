@@ -15,7 +15,7 @@
 <body>
   <header class="site-header">
     <h1>木魚<span class="en">mokugyo</span></h1>
-    <p class="lead">お経の鳴り物を、その場で合成して鳴らす。</p>
+    <button id="open-settings" class="ghost settings-btn" type="button" aria-haspopup="dialog">詳細設定</button>
   </header>
 
   <main>
@@ -39,59 +39,68 @@
         </div>
         <input id="bpm-range" type="range" min="20" max="240" step="1" value="84" aria-label="BPM スライダー">
         <div class="tempo-row">
-          <button id="tap" class="ghost" type="button">タップで指定 <kbd>T</kbd></button>
+          <button id="tap" class="ghost" type="button">タップ <kbd>T</kbd></button>
           <span id="bpm-now" class="bpm-now" aria-live="off"></span>
           <button id="silence" class="ghost" type="button">余韻を止める <kbd>Esc</kbd></button>
         </div>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="pads-h">
-      <div class="card-head">
-        <h2 id="pads-h">鳴り物</h2>
-        <p class="hint">クリックまたはキーで打つ。<kbd>Shift</kbd> を押しながらで強く、パッドは上ほど強く鳴ります。<kbd>Space</kbd> でも木魚。</p>
-      </div>
-      <div id="pads" class="pads"></div>
+    <section class="block" aria-labelledby="preset-h">
+      <h2 id="preset-h">型</h2>
+      <div id="presets" class="presets" role="radiogroup" aria-labelledby="preset-h"></div>
+      <p id="preset-desc" class="preset-desc"></p>
     </section>
+
+    <section class="block" aria-labelledby="pads-h">
+      <h2 id="pads-h">鳴り物</h2>
+      <div id="pads" class="pads"></div>
+      <p class="hint">クリックかキーで打つ。<kbd>Shift</kbd> で強く、アイコンの上のほうを押すほど強く鳴ります。</p>
+    </section>
+  </main>
+
+  <dialog id="settings" class="settings" aria-labelledby="settings-h">
+    <div class="settings-head">
+      <h2 id="settings-h">詳細設定</h2>
+      <button id="close-settings" class="ghost round" type="button" aria-label="閉じる">×</button>
+    </div>
 
     <section class="card" aria-labelledby="pat-h">
       <div class="card-head">
-        <h2 id="pat-h">拍の型</h2>
+        <h3 id="pat-h">拍の型を編む</h3>
         <div class="controls">
-          <label>型 <select id="preset"></select></label>
           <label>一巡 <select id="beats"></select></label>
           <label>刻み <select id="subdiv"><option value="1">表拍のみ</option><option value="2">裏拍も</option></select></label>
           <button id="clear" class="ghost" type="button">すべて消す</button>
         </div>
       </div>
-      <p class="hint">升目をクリックすると 中 → 強 → 弱 → なし と替わります（右クリックで消去）。</p>
+      <p class="hint">升目をクリックすると 中 → 強 → 弱 → なし と替わります（右クリックで消去）。編むと「自分の型」になります。</p>
       <div class="grid-scroll"><div id="grid" class="grid"></div></div>
     </section>
 
     <div class="cols">
       <section class="card" aria-labelledby="hall-h">
-        <h2 id="hall-h">響き</h2>
+        <h3 id="hall-h">響き</h3>
         <label class="field">場所 <select id="reverb"></select></label>
         <label class="field">響きの量 <input id="wet" type="range" min="0" max="1" step="0.01"></label>
         <label class="field">全体の音量 <input id="master" type="range" min="0" max="1" step="0.01"></label>
       </section>
 
       <section class="card" aria-labelledby="human-h">
-        <h2 id="human-h">人の手の揺らぎ</h2>
+        <h3 id="human-h">人の手の揺らぎ</h3>
         <label class="field">間の揺らぎ <span class="val" id="ht-val"></span><input id="ht" type="range" min="0" max="30" step="1"></label>
         <label class="field">強さの揺らぎ <span class="val" id="hv-val"></span><input id="hv" type="range" min="0" max="40" step="1"></label>
-        <p class="hint">機械的な連打にならないよう、一打ごとに打点・強さ・間を少しずつ変えています。</p>
       </section>
 
       <section class="card" aria-labelledby="ramp-h">
-        <h2 id="ramp-h">緩急</h2>
+        <h3 id="ramp-h">緩急</h3>
         <label class="check"><input id="ramp-on" type="checkbox"> だんだん速く（読経のように）</label>
         <label class="field">到達テンポ <span class="val" id="ramp-target-val"></span><input id="ramp-target" type="range" min="20" max="240" step="1"></label>
         <label class="field">かける時間 <span class="val" id="ramp-sec-val"></span><input id="ramp-sec" type="range" min="10" max="900" step="10"></label>
       </section>
 
       <section class="card" aria-labelledby="sleep-h">
-        <h2 id="sleep-h">タイマー</h2>
+        <h3 id="sleep-h">タイマー</h3>
         <label class="field">自動で止める
           <select id="sleep">
             <option value="0">なし</option><option value="5">5 分</option><option value="10">10 分</option>
@@ -104,27 +113,24 @@
     </div>
 
     <section class="card" aria-labelledby="inst-h">
-      <h2 id="inst-h">楽器ごとの音量と音程（キー）</h2>
+      <h3 id="inst-h">楽器ごとの音量と音程（キー）</h3>
       <div id="inst-settings" class="inst-settings"></div>
     </section>
 
     <section class="card keys" aria-labelledby="keys-h">
-      <h2 id="keys-h">キー操作</h2>
+      <h3 id="keys-h">キー操作</h3>
       <dl>
         <div><dt><kbd>A</kbd>〜<kbd>L</kbd></dt><dd>各楽器を打つ（<kbd>Shift</kbd> で強打）</dd></div>
         <div><dt><kbd>Space</kbd></dt><dd>木魚</dd></div>
         <div><dt><kbd>Enter</kbd> / <kbd>P</kbd></dt><dd>開始・停止</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>テンポ ±1（<kbd>Shift</kbd> で ±10）</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>タップでテンポ指定</dd></div>
-        <div><dt><kbd>1</kbd>〜<kbd>8</kbd></dt><dd>拍の型を選ぶ</dd></div>
-        <div><dt><kbd>Esc</kbd></dt><dd>余韻を止める</dd></div>
+        <div><dt><kbd>1</kbd>〜<kbd>0</kbd></dt><dd>型を選ぶ</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>余韻を止める／設定を閉じる</dd></div>
       </dl>
+      <p class="hint">音はすべて録音ではなく、ブラウザの中で振動の式から合成しています。</p>
     </section>
-  </main>
-
-  <footer class="site-footer">
-    <p>音はすべて録音ではなく、ブラウザの中で振動の式から合成しています。</p>
-  </footer>
+  </dialog>
 
   <script type="module" src="js/app.js"></script>
 </body>

@@ -1,6 +1,7 @@
 import { INSTRUMENTS, INSTRUMENT_MAP, REVERBS } from './synth.js';
 import { Engine } from './engine.js';
 import { Sequencer, SLOTS, CELL_VEL } from './sequencer.js';
+import { ICONS } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE = 'mokugyo-settings-v1';
@@ -8,17 +9,53 @@ const CELL_LABEL = ['', '弱', '中', '強'];
 const CHAR = { '.': 0, w: 1, m: 2, S: 3 };
 
 // 型（プリセット）。文字列は 1 文字 = 1 刻み。. なし / w 弱 / m 中 / S 強
+// marks: 小節線を引く刻みの位置（裏拍込みの番号）。省略時は 4 拍ごと。
 const PRESETS = [
-  { name: '読経（基本）', bpm: 84, beats: 8, subdiv: 1, p: { mokugyo: 'Smmmmmmm', keisu: 'm.......' } },
-  { name: '般若心経（だんだん速く）', bpm: 112, beats: 16, subdiv: 1, ramp: { on: true, target: 150, seconds: 240 },
+  { name: '読経（基本）', desc: '木魚が一定の拍を刻み、一巡の頭で鏧子が鳴る。いちばん素朴な形。',
+    bpm: 84, beats: 8, subdiv: 1, p: { mokugyo: 'Smmmmmmm', keisu: 'm.......' } },
+  { name: '般若心経', desc: '一字一打の速い木魚。四分ほどかけて、だんだん速くなっていく。',
+    bpm: 112, beats: 16, subdiv: 1, ramp: { on: true, target: 150, seconds: 240 },
     p: { mokugyo: 'S' + 'm'.repeat(15), keisu: 'S...............' } },
-  { name: '坐禅・瞑想', bpm: 40, beats: 16, subdiv: 1, p: { keisu: 'm...............', rin: '........w.......' } },
-  { name: '法要の鳴り物', bpm: 96, beats: 8, subdiv: 2,
+  { name: '坐禅・瞑想', desc: '鏧子とりんだけが間をおいて響く。長い余韻のための型。',
+    bpm: 40, beats: 16, subdiv: 1, p: { keisu: 'm...............', rin: '........w.......' } },
+  { name: '法要の鳴り物', desc: '木魚に法鼓と鐃鈸、引磬が加わる、にぎやかな法要。',
+    bpm: 96, beats: 8, subdiv: 2,
     p: { mokugyo: 'S.m.m.m.m.m.m.m.', taiko: 'S.......m...m.w.', nyohachi: '........S.......', inkin: 'm...............' } },
-  { name: '夜のお勤め', bpm: 66, beats: 8, subdiv: 1, p: { mokugyo_l: 'Smmmmmmm', rin: '....w...' } },
-  { name: '暮れ六つの鐘', bpm: 20, beats: 8, subdiv: 1, p: { bonsho: 'S.......' } },
-  { name: '開式の拍子木', bpm: 60, beats: 8, subdiv: 2, p: { hyoshigi: 'S...S.......m.m.', keisu: '........S.......' } },
-  { name: '木魚だけ', bpm: 100, beats: 4, subdiv: 1, p: { mokugyo: 'Smmm' } },
+  { name: '夜のお勤め', desc: '大木魚の低い拍と、ときどき小さくりん。',
+    bpm: 66, beats: 8, subdiv: 1, p: { mokugyo_l: 'Smmmmmmm', rin: '....w...' } },
+  { name: '暮れ六つの鐘', desc: '梵鐘だけを、余韻が消えかけるころに撞く。',
+    bpm: 20, beats: 8, subdiv: 1, p: { bonsho: 'S.......' } },
+  { name: '開式の拍子木', desc: '拍子木が二つ鳴って、鏧子で始まりを告げる。',
+    bpm: 60, beats: 8, subdiv: 2, p: { hyoshigi: 'S...S.......m.m.', keisu: '........S.......' } },
+  { name: '木魚だけ', desc: '木魚の四拍子。作業用の BGM に。',
+    bpm: 100, beats: 4, subdiv: 1, p: { mokugyo: 'Smmm' } },
+  // ---- 作曲例（全楽器）
+  { name: '法堂グルーヴ', tag: '作曲例', desc: '木魚の呼びかけに拍子木と鈴が応え、梵鐘と鏧子が半周ごとに交代で場を満たす四拍子の法要グルーヴ。',
+    bpm: 88, beats: 32, subdiv: 2,
+    p: {
+      bonsho:    'w...............................................................',
+      keisu:     '................................S...............w...............',
+      rin:       '........m.................w.............m.......................',
+      inkin:     '....w...............w.w.............m...............m..w........',
+      nyohachi:  '........................m...............................w.......',
+      taiko:     '..............w.m...........m.mmS.............w.m...m...m...m.mS',
+      hyoshigi:  '............m.w.............m.wm............m.w...w...w...m.m.wS',
+      mokugyo_l: 'm..m..m.m..m....m..m..m.m...m...S..m..m.m..m....m..m..m.m...m.m.',
+      mokugyo:   'm.mwm.mwm.mwm.w.m.mwm.mwm.w.wwmmm.mwm.mwm.mwm.w.mwmwmwmwm.w.wwmm',
+    } },
+  { name: '七九のお勤め', tag: '変拍子', desc: '七拍子（2+2+3）と九拍子（2+2+2+3）を交互に唱える、つまずきそうでつまずかない変拍子の読経。',
+    bpm: 96, beats: 32, subdiv: 2, marks: [0, 7, 16, 23, 32, 39, 48, 55],
+    p: {
+      bonsho:    'w...............................................................',
+      keisu:     '................................S...............................',
+      rin:       '................m...............................m...............',
+      inkin:     '...........w......w........................w......w.............',
+      nyohachi:  '.......................w...............................m........',
+      taiko:     '.......m...............m......m........m...............S.....m.m',
+      hyoshigi:  '....m........m......m........m.w....m........m......m.w......mwm',
+      mokugyo_l: 'S.m.m..S.m.m.m..S.m.m..S.m.m.m..S.m.m..S.m.m.m..S.m.m..S.m.m.m..',
+      mokugyo:   '.w.w.ww.w.w.w.ww.w.w.ww.w.w.w.wwmwmwmwwmwmwmwmwwmwmwmwwmwmwmwmww',
+    } },
 ];
 
 function emptyPattern() {
@@ -37,7 +74,7 @@ function patternFromPreset(pr) {
 }
 
 const defaults = () => ({
-  bpm: 84, beats: 8, subdiv: 1, preset: 0,
+  bpm: 84, beats: 8, subdiv: 1, preset: 0, marks: null,
   pattern: patternFromPreset(PRESETS[0]),
   humanize: { time: 8, vel: 14 },
   ramp: { on: false, target: 120, seconds: 180 },
@@ -106,7 +143,8 @@ function buildPads() {
     b.className = 'pad';
     b.setAttribute('aria-label', `${d.name}（${d.reading}）キー ${d.key}`);
     b.dataset.id = d.id;
-    b.innerHTML = `<span class="pad-name">${d.name}</span><span class="pad-reading">${d.reading}</span><span class="pad-desc">${d.desc}</span><kbd class="pad-key">${d.key}</kbd>`;
+    b.title = d.desc;
+    b.innerHTML = `<span class="pad-icon" data-id="${d.id}">${ICONS[d.id]}</span><span class="pad-name">${d.name}</span><kbd class="pad-key">${d.key}</kbd>`;
     b.addEventListener('pointerdown', async (e) => {
       e.preventDefault();
       const r = b.getBoundingClientRect();
@@ -130,6 +168,7 @@ function buildGrid() {
   const cols = state.subdiv === 2 ? state.beats * 2 : state.beats;
   grid.style.setProperty('--cols', cols);
   cellEls = Array.from({ length: SLOTS }, () => []);
+  const marks = new Set(state.marks ?? Array.from({ length: SLOTS / 8 }, (_, i) => i * 8));
 
   const corner = document.createElement('div');
   corner.className = 'g-corner';
@@ -137,7 +176,7 @@ function buildGrid() {
   for (let c = 0; c < cols; c++) {
     const slot = state.subdiv === 2 ? c : c * 2;
     const h = document.createElement('div');
-    h.className = 'g-head' + (slot % 2 ? ' off' : '');
+    h.className = 'g-head' + (slot % 2 ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
     h.textContent = slot % 2 ? '・' : String(slot / 2 + 1);
     grid.appendChild(h);
     cellEls[slot].push(h);
@@ -151,7 +190,7 @@ function buildGrid() {
       const slot = state.subdiv === 2 ? c : c * 2;
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = 'g-cell' + (slot % 2 ? ' off' : '') + (slot % 8 === 0 ? ' bar' : '');
+      cell.className = 'g-cell' + (slot % 2 ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
       const set = (v) => {
         state.pattern[d.id][slot] = v;
         cell.dataset.v = v;
@@ -176,15 +215,45 @@ function buildGrid() {
 function markCustom() {
   if (state.preset !== -1) {
     state.preset = -1;
-    $('#preset').value = '-1';
+    renderPresetState();
     save();
   }
 }
 
+function buildPresets() {
+  const wrap = $('#presets');
+  PRESETS.forEach((pr, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (pr.tag ? ' special' : '');
+    b.setAttribute('role', 'radio');
+    b.dataset.i = i;
+    b.innerHTML = `<kbd>${(i + 1) % 10}</kbd>${pr.name}${pr.tag ? `<small>${pr.tag}</small>` : ''}`;
+    b.addEventListener('click', () => applyPreset(i));
+    wrap.appendChild(b);
+  });
+  const own = document.createElement('button');
+  own.type = 'button';
+  own.className = 'chip own';
+  own.setAttribute('role', 'radio');
+  own.dataset.i = -1;
+  own.textContent = '自分の型';
+  own.addEventListener('click', () => openSettings());
+  wrap.appendChild(own);
+}
+
+function renderPresetState() {
+  for (const b of document.querySelectorAll('#presets .chip')) {
+    const on = +b.dataset.i === state.preset;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  const pr = PRESETS[state.preset];
+  $('#preset-desc').textContent = pr ? pr.desc : '詳細設定で編んだ自分の型です。';
+}
+
 function fillSelects() {
-  const ps = $('#preset');
-  ps.innerHTML = `<option value="-1">（自分の型）</option>` + PRESETS.map((p, i) => `<option value="${i}">${i + 1}. ${p.name}</option>`).join('');
-  $('#beats').innerHTML = Array.from({ length: 16 }, (_, i) => `<option value="${i + 1}">${i + 1} 拍</option>`).join('');
+  $('#beats').innerHTML = Array.from({ length: 32 }, (_, i) => `<option value="${i + 1}">${i + 1} 拍</option>`).join('');
   $('#reverb').innerHTML = Object.entries(REVERBS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
 }
 
@@ -196,6 +265,7 @@ function applyPreset(i) {
   state.beats = pr.beats;
   state.subdiv = pr.subdiv;
   state.pattern = patternFromPreset(pr);
+  state.marks = pr.marks ?? null;
   state.ramp = pr.ramp ? { ...pr.ramp } : { ...state.ramp, on: false };
   save();
   syncUI();
@@ -296,10 +366,17 @@ function frame() {
       const ev = visQueue.shift();
       if (ev.kind === 'hit') {
         const pad = padEls[ev.id];
-        pad?.animate(
-          [{ boxShadow: `0 0 0 2px var(--gold), 0 0 ${18 + 30 * ev.vel}px var(--glow)`, transform: 'translateY(1px) scale(0.985)' }, { boxShadow: '0 0 0 1px var(--line)', transform: 'none' }],
-          { duration: 380, easing: 'ease-out' },
-        );
+        if (pad) {
+          const icon = pad.firstElementChild;
+          icon.classList.remove('hit');
+          void icon.offsetWidth; // アニメーションを最初からやり直す
+          icon.style.setProperty('--v', ev.vel.toFixed(2));
+          icon.classList.add('hit');
+          pad.animate(
+            [{ boxShadow: `0 0 0 2px var(--gold), 0 0 ${14 + 24 * ev.vel}px var(--glow)` }, { boxShadow: '0 0 0 1px var(--line)' }],
+            { duration: 380, easing: 'ease-out' },
+          );
+        }
         const big = ev.id === 'bonsho' || ev.id === 'keisu' || ev.id === 'taiko';
         enso.animate(
           [{ transform: `scale(${1 + (big ? 0.05 : 0.025) * ev.vel})`, opacity: 1 }, { transform: 'scale(1)', opacity: 0.85 }],
@@ -333,7 +410,7 @@ requestAnimationFrame(frame);
 function syncUI() {
   $('#bpm').value = state.bpm;
   $('#bpm-range').value = state.bpm;
-  $('#preset').value = String(state.preset);
+  renderPresetState();
   $('#beats').value = String(state.beats);
   $('#subdiv').value = String(state.subdiv);
   $('#reverb').value = state.reverb;
@@ -353,6 +430,7 @@ function syncUI() {
 }
 
 fillSelects();
+buildPresets();
 buildInstSettings();
 syncUI();
 buildGrid();
@@ -365,8 +443,7 @@ $('#bpm-down').addEventListener('click', () => setBpm(state.bpm - 1));
 $('#bpm-up').addEventListener('click', () => setBpm(state.bpm + 1));
 $('#tap').addEventListener('click', tap);
 $('#silence').addEventListener('click', () => engine.silence());
-$('#preset').addEventListener('change', (e) => { const i = +e.target.value; if (i >= 0) applyPreset(i); });
-$('#beats').addEventListener('change', (e) => { state.beats = +e.target.value; markCustom(); save(); buildGrid(); });
+$('#beats').addEventListener('change', (e) => { state.beats = +e.target.value; state.marks = null; markCustom(); save(); buildGrid(); });
 $('#subdiv').addEventListener('change', (e) => { state.subdiv = +e.target.value; markCustom(); save(); buildGrid(); });
 $('#clear').addEventListener('click', () => { state.pattern = emptyPattern(); markCustom(); save(); buildGrid(); });
 $('#reverb').addEventListener('change', (e) => { state.reverb = e.target.value; engine.setReverb(state.reverb); save(); });
@@ -382,6 +459,17 @@ $('#ramp-on').addEventListener('change', (e) => {
 $('#ramp-target').addEventListener('input', (e) => { state.ramp.target = +e.target.value; syncUI(); save(); });
 $('#ramp-sec').addEventListener('input', (e) => { state.ramp.seconds = +e.target.value; syncUI(); save(); });
 $('#sleep').addEventListener('change', (e) => { state.sleepMin = +e.target.value; if (seq.playing) seq.armSleep(); save(); });
+
+// ---------------------------------------------------------------- 詳細設定ダイアログ
+const dlg = $('#settings');
+function openSettings() {
+  if (dlg.open) return;
+  buildGrid();
+  dlg.showModal();
+}
+$('#open-settings').addEventListener('click', openSettings);
+$('#close-settings').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // 外側クリックで閉じる
 
 // ---------------------------------------------------------------- キーボード
 const KEYMAP = Object.fromEntries(INSTRUMENTS.map((d) => [`Key${d.key}`, d.id]));
@@ -410,13 +498,14 @@ window.addEventListener('keydown', async (e) => {
     case 't': case 'T':
       tap(); break;
     case 'Escape':
+      if (dlg.open) return; // ダイアログを閉じるのを優先
       engine.silence(); break;
     case 'ArrowUp': case 'ArrowDown':
       if (isRange) return;
       e.preventDefault();
       setBpm(state.bpm + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)); break;
     default:
-      if (/^[1-8]$/.test(e.key)) { applyPreset(+e.key - 1); }
+      if (/^[0-9]$/.test(e.key)) applyPreset((+e.key + 9) % 10);
   }
 });
 

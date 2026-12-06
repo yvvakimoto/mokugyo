@@ -1,7 +1,7 @@
 // 先読み型のスケジューラ。タイマーは Worker で回し、背景タブでも拍が乱れにくくする。
 import { INSTRUMENTS, gauss, mulberry32 } from './synth.js';
 
-export const SLOTS = 32; // 16 拍 × 裏拍（2 分割）
+export const SLOTS = 64; // 32 拍 × 裏拍（2 分割）
 export const CELL_VEL = [0, 0.42, 0.7, 1.0]; // 0:なし 1:弱 2:中 3:強
 
 const TIMER_SRC = `let id=null;onmessage=e=>{clearInterval(id);id=null;if(e.data==='start')id=setInterval(()=>postMessage(0),20)}`;
