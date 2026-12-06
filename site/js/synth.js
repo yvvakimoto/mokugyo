@@ -212,7 +212,7 @@ export const INSTRUMENTS = [
   {
     id: 'katsu', name: '喝！', reading: 'かつ', key: 'N', kind: 'buffer', render: 'katsu', pitched: true,
     desc: '人間離れしたハイトーンの絶叫。「カァァーーッツ！」',
-    variants: 3, choke: true, gain: 0.62, pan: 0.05,
+    variants: 3, choke: true, gain: 0.72, pan: 0.05,
   },
 ];
 
@@ -928,8 +928,28 @@ export const KATSU_SECONDS = 2.1; // 最大の長さ（実際の長さは強さ�
  */
 export const KATSU_GRIT = 3;
 
-export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KATSU_GRIT } = {}) {
+/**
+ * 鼻腔共鳴（nasal）の既定値。0 = これまでの音、3 = 最大。renderKatsu の第 5 引数 { nasal } でも指定できる。
+ * 上げるほど: 3〜4kHz に寄せた鋭いフォルマントの束（トゥワング）、鼻腔の共鳴（2.5k・3.9kHz 付近）と
+ * 反共鳴（1.4kHz 付近の谷）が強くなり、鼻に抜ける突き刺すような高音になる
+ */
+export const KATSU_NASAL = 3;
+
+/**
+ * 高域の雑音（air）の既定値。0 = これまでの音、3 = 最大。renderKatsu の第 5 引数 { air } でも指定できる。
+ * grit の上にさらに重ねる: 声門の脈に同期した 5〜14kHz の息の乱流（歪みの前と後の両方）、声門を抜ける息、
+ * アンプの最高域の「シャリシャリ」。どれも声の大きさと脈に従うので、声の無いところでは鳴らない
+ */
+export const KATSU_AIR = 3;
+
+// 高域の雑音（air）の配分: 声門を抜ける息の増し / 歪みの前の乱流 / 歪みを通らない乱流 / アンプの最高域の潰れ
+const AIR_ASP = 0.6, AIR_PRE = 2, AIR_POST = 4, AIR_FIZZ = 1.6;
+export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KATSU_GRIT, nasal = KATSU_NASAL, air = KATSU_AIR } = {}) {
   const gN = clamp(grit, 0, 4) / 3; // 0..1（3 で 1）
+  const nN = clamp(nasal, 0, 4) / 3;
+  const v0 = clamp(velocity, 0.02, 1);
+  // 段階ごとの増え方を揃えるため少し寝かせる。弱い叫びほど息の雑音も控えめに（強いほど明るい、を保つ）
+  const aN = (clamp(air, 0, 4) / 3) ** 0.75 * Math.sqrt(v0);
   const rng = mulberry32(seed * 2749 + 97);
   const v = clamp(velocity, 0.02, 1);
   const pitch = 2 ** (tune / 12);
@@ -978,7 +998,7 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
       const f0 = fChest * (0.85 + 0.15 * smooth((t - tV) / 0.03)) * (fScream / fChest) ** s * 2 ** (semis / 12);
       c.f0 = f0 * mult;
       c.voice = smooth((t - tV + 0.006) / 0.014);
-      c.asp = 0.03 + 0.5 * Math.exp(-Math.max(0, t - 0.004) / 0.014) + (0.07 + 0.13 * v) * s; // 仮声帯を抜ける息
+      c.asp = 0.03 + 0.5 * Math.exp(-Math.max(0, t - 0.004) / 0.014) + (0.07 + 0.13 * v) * s * (1 + AIR_ASP * aN); // 仮声帯を抜ける息
       const flip = Math.exp(-(((t - tJ - dJ * 0.5) / 0.018) ** 2)); // 裏返る瞬間に声が一瞬かすれる
       c.amp = (1 - 0.35 * flip) * (0.85 + 0.15 * u) * (1 - smooth((t - tC) / 0.02)) * (layer ? smooth((t - tJ) / 0.1) : 1) * (1 - 0.65 * crack);
       c.oq = lerp(0.46, 0.5 - 0.1 * v, s);
@@ -989,18 +1009,20 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
       const e = smooth((t - (tC - 0.035)) / 0.04); // /a/ から歯茎の閉鎖へ
       // 高い声では第1フォルマントを基本周波数に寄せる（大きく口を開ける）
       const F1 = lerp(lerp(420, 880, k) * tk, clamp(f0 * 1.06, 950 * tk, 1350 * tk), s);
-      c.F[0] = lerp(F1, 480 * tk, e);
-      c.F[1] = lerp(lerp(lerp(1800, 1330, k), 1650, s), 1850, e) * tk;
-      c.F[2] = lerp(lerp(2150, 2700, k), 2900, s) * tk;
-      c.F[3] = lerp(3550, 3450, s) * tk;
-      c.F[4] = lerp(4500, 4150, s) * tk;
-      c.B[0] = lerp(95, 130, s); c.B[1] = lerp(105, 140, s); c.B[2] = 170; c.B[3] = 210; c.B[4] = 300;
+      // 鼻腔共鳴: 喉の奥を絞って第3〜5フォルマントを 3〜4kHz に寄せ、鋭くする（トゥワング）。第1は少し下げる
+      const tw = nN * (0.35 + 0.65 * s);
+      c.F[0] = lerp(F1, 480 * tk, e) * (1 - 0.06 * tw);
+      c.F[1] = lerp(lerp(lerp(1800, 1330, k), 1650, s), 1850, e) * tk * (1 + 0.06 * tw);
+      c.F[2] = lerp(lerp(lerp(2150, 2700, k), 2900, s), 3000, tw) * tk;
+      c.F[3] = lerp(lerp(3550, 3450, s), 3480, tw) * tk;
+      c.F[4] = lerp(lerp(4500, 4150, s), 4000, tw) * tk;
+      c.B[0] = lerp(95, 130, s); c.B[1] = lerp(105, 140, s); c.B[2] = lerp(170, 85, tw); c.B[3] = lerp(210, 95, tw); c.B[4] = lerp(300, 130, tw);
     };
   };
   const iEnd = Math.min(len, Math.round((tC + 0.06) * sr));
   const layers = [[1, 0, 1], [0.5 * 1.004, 1, 0.3 + 0.25 * v], [1.5 * 0.997, 2, 0.12 + 0.14 * v]].map(([mult, layer, g]) => {
     const b = new Float32Array(len);
-    const sync = gN && layer < 2 ? new Float32Array(len) : null;
+    const sync = (gN || aN) && layer < 2 ? new Float32Array(len) : null;
     renderVocal(b, sr, mulberry32(seed * 1231 + layer * 17 + 3), iV, iEnd, makeCtl(mult, layer), 0.022 + 0.02 * gN, 0.09 + 0.1 * gN, sync);
     let p = 1e-9;
     for (let i = 0; i < len; i++) p = Math.max(p, Math.abs(b[i]));
@@ -1018,7 +1040,7 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
   [L, R].forEach((out, ch) => {
     let gph = raspSeed[1] * TAU, prev = 0, pk = 1e-9;
     const x = new Float32Array(len);
-    const buzz = gN ? new Float32Array(len) : null; // 仮声帯の脈（ざらつきの粒をこの周期で束ねる）
+    const buzz = gN || aN ? new Float32Array(len) : null; // 仮声帯の脈（ざらつきの粒をこの周期で束ねる）
     for (let i = 0; i < iEnd; i++) {
       let y = 0;
       for (let k = 0; k < 3; k++) y += layers[k][0][i] * layers[k][1] * mix[ch][k];
@@ -1030,6 +1052,18 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
       x[i] = y;
       pk = Math.max(pk, Math.abs(y));
       if (buzz) buzz[i] = s * (0.3 + 0.7 * (1 - g) ** 3);
+    }
+    if (nN) {
+      // 鼻腔への分岐: 反共鳴（谷）と鼻腔の共鳴（山）を歪みの前の声に加える
+      const z = Float32Array.from(x), p1 = Float32Array.from(x), p2 = Float32Array.from(x);
+      filterInPlace(z, biquadCoeffs('bandpass', 1450 * tk, 2.5, sr));
+      filterInPlace(p1, biquadCoeffs('bandpass', 2550 * tk, 6, sr));
+      filterInPlace(p2, biquadCoeffs('bandpass', 3900 * tk, 7, sr));
+      pk = 1e-9;
+      for (let i = 0; i < len; i++) {
+        x[i] += nN * (-0.75 * z[i] + 1.6 * p1[i] + 1.4 * p2[i]);
+        pk = Math.max(pk, Math.abs(x[i]));
+      }
     }
     // ざらつき: 声門の脈（主役と下の声）と仮声帯の脈に同期した乱流。歪みの前に混ぜて声と一体にする
     let hf = null;
@@ -1043,6 +1077,23 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
       for (let i = 0; i < len; i++) hf[i] += hf2[i] * 0.8;
       for (let i = 0; i < iEnd; i++) x[i] += hf[i] * pk * 0.75 * gN;
     }
+    // 高域の雑音: 声門が開いている間だけ吹き出す 5kHz から上の息の乱流。鼻腔の鳴り（3〜4kHz）には被せない
+    let sz = null;
+    if (aN) {
+      sz = noiseBuf(len, mulberry32(seed * 9341 + ch * 29 + 5));
+      const s0 = layers[0][2], s1 = layers[1][2];
+      for (let i = 0; i < len; i++) {
+        // 地声の「カ」では控えめに、叫びに入ってから吹き出す。仮声帯の脈でも少し束ねる
+        const sc = smooth(((i - iV) / sr - tJ) / (dJ + 0.1));
+        sz[i] *= (0.7 * s0[i] + 0.3 * s1[i]) * (0.1 + 0.35 * sc + 0.55 * buzz[i]);
+      }
+      const sz2 = Float32Array.from(sz);
+      filterInPlace(sz, biquadCoeffs('highpass', 5200 * tk, 0.8, sr));
+      filterInPlace(sz, biquadCoeffs('highpass', 4600 * tk, 0.7, sr));
+      filterInPlace(sz2, biquadCoeffs('bandpass', 8600 * tk, 1.0, sr));
+      for (let i = 0; i < len; i++) sz[i] += sz2[i] * 1.2;
+      for (let i = 0; i < iEnd; i++) x[i] += sz[i] * pk * AIR_PRE * aN;
+    }
     for (let i = 0; i < iEnd; i++) {
       // 2 倍のオーバーサンプリングで折り返しを減らす
       const a = x[i] / pk;
@@ -1054,6 +1105,14 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
     const pres = Float32Array.from(x);
     filterInPlace(pres, biquadCoeffs('bandpass', 3100 * tk, 1.1, sr));
     for (let i = 0; i < len; i++) x[i] += pres[i] * (0.5 + 0.5 * v);
+    if (nN) {
+      // 歪みで均された山と谷を、歪みの後でもう一度立てる（鼻に抜ける「キーン」という鳴り）
+      const z = Float32Array.from(x), r1 = Float32Array.from(x), r2 = Float32Array.from(x);
+      filterInPlace(z, biquadCoeffs('bandpass', 1400 * tk, 2, sr));
+      filterInPlace(r1, biquadCoeffs('bandpass', 2750 * tk, 4.5, sr));
+      filterInPlace(r2, biquadCoeffs('bandpass', 3800 * tk, 5, sr));
+      for (let i = 0; i < len; i++) x[i] += nN * (-0.4 * z[i] + 1.0 * r1[i] + 0.9 * r2[i]);
+    }
     if (gN) {
       // アンプの「ジリジリ」: 歪んだ音の高域だけをさらに潰した帯域＋歪みを通らない乱流を少し
       const fz = Float32Array.from(x);
@@ -1062,8 +1121,17 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0, { grit = KAT
       filterInPlace(fz, biquadCoeffs('bandpass', 6200 * tk, 0.8, sr));
       for (let i = 0; i < len; i++) x[i] += fz[i] * 0.5 * gN + hf[i] * 0.9 * gN;
     }
+    if (aN) {
+      // アンプの最高域の「シャリシャリ」（歪んだ音の 5kHz から上をさらに潰す）＋歪みを通らない息の乱流
+      const fz = Float32Array.from(x);
+      filterInPlace(fz, biquadCoeffs('highpass', 5200 * tk, 0.8, sr));
+      for (let i = 0; i < len; i++) fz[i] = Math.tanh(fz[i] * 14) * Math.min(1, (Math.abs(x[i]) * 2.5) ** 2) * (0.25 + 0.75 * smooth(((i - iV) / sr - tJ) / (dJ + 0.1)));
+      filterInPlace(fz, biquadCoeffs('bandpass', 9000 * tk, 0.7, sr));
+      filterInPlace(fz, biquadCoeffs('highpass', 5000 * tk, 0.7, sr));
+      for (let i = 0; i < len; i++) x[i] += fz[i] * AIR_FIZZ * aN + Math.tanh(sz[i] * 4) * 0.25 * AIR_POST * aN; // 乱流の粒の頭は丸める（ピークを食わない）
+    }
     filterInPlace(x, biquadCoeffs('highpass', 170, 0.7, sr));
-    filterInPlace(x, biquadCoeffs('lowpass', Math.min(sr * 0.45, lerp(9500, 13000, gN) * tk), 0.7, sr));
+    filterInPlace(x, biquadCoeffs('lowpass', Math.min(sr * 0.45, (lerp(9500, 13000, gN) + 3000 * aN) * tk), 0.7, sr));
     for (let i = 0; i < len; i++) out[i] += x[i];
   });
   let vp = 1e-9;

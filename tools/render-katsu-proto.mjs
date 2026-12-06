@@ -1,15 +1,23 @@
-// 「喝！」のざらつき（grit）の試聴用 WAV を書き出す。
+// 「喝！」のざらつき（grit）・鼻腔共鳴（nasal）・高域の雑音（air）の試聴用 WAV を書き出す。
 // アプリと同じ楽器ゲインと本堂の残響（控えめ）を掛け、ピーク・RMS を表示する。
-// 使い方: node tools/render-katsu-proto.mjs [出力ディレクトリ] [種]
+// 使い方: node tools/render-katsu-proto.mjs [出力ディレクトリ] [種] [grit|nasal|noise]
+//   noise: 鼻腔共鳴 3 + ざらつき 3 を基準（ref）に、高域の雑音（air）を 1〜3 と重ねる
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { INSTRUMENT_MAP, renderKatsu, makeImpulseResponse } from '../site/js/synth.js';
+import { INSTRUMENT_MAP, renderKatsu, makeImpulseResponse, KATSU_GRIT, KATSU_NASAL } from '../site/js/synth.js';
 
 const outDir = process.argv[2] ?? 'samples/katsu-proto';
 const seed = +(process.argv[3] ?? 3);
 mkdirSync(outDir, { recursive: true });
 const sr = 48000;
+const PARAM = process.argv[4] ?? 'grit'; // 段階を変えて比べる引数（もう一方は既定値）
+const CURRENT = PARAM === 'grit' ? KATSU_GRIT : KATSU_NASAL;
 const GRITS = [0, 1, 2, 3];
+// 書き出す変種: [ファイル名の中ほど, renderKatsu の第 5 引数]
+const VARIANTS = PARAM === 'noise'
+  ? GRITS.map((a) => [a ? `n3_noise${a}` : 'n3_ref', { grit: 3, nasal: 3, air: a }])
+  : GRITS.map((g) => [`${PARAM}${g}${g === CURRENT ? '_current' : ''}`, { [PARAM]: g }]);
+const COMPARE = PARAM === 'grit' ? 'katsu_compare.wav' : PARAM === 'noise' ? 'katsu_n3_noise_compare.wav' : `katsu_${PARAM}_compare.wav`;
 const VELS = [1.0, 0.72];
 const WET = 0.35; // アプリの「響き」の既定値
 const GAP = 0.6;
@@ -89,9 +97,10 @@ const gain = INSTRUMENT_MAP.katsu.gain;
 const tail = Math.round(2.2 * sr); // 残響の尾
 const items = [];
 for (const vel of VELS) {
-  for (const grit of GRITS) {
+  const cur = stats(...renderKatsu(sr, vel, seed, 0)); // いまのアプリの音（音量を揃えるゲインの基準）
+  for (const [label, opts] of VARIANTS) {
     const t0 = performance.now();
-    const [dl, dr] = renderKatsu(sr, vel, seed, 0, { grit });
+    const [dl, dr] = renderKatsu(sr, vel, seed, 0, opts);
     const ms = performance.now() - t0;
     const n = dl.length + tail;
     const L = new Float32Array(n), R = new Float32Array(n);
@@ -102,15 +111,15 @@ for (const vel of VELS) {
     }
     const fade = Math.round(0.3 * sr);
     for (let i = 0; i < fade; i++) { L[n - 1 - i] *= i / fade; R[n - 1 - i] *= i / fade; }
-    const name = `katsu_grit${grit}${grit === 0 ? '_current' : ''}_v${Math.round(vel * 100)}.wav`;
+    const name = `katsu_${label}_v${Math.round(vel * 100)}.wav`;
     const s = stats(L, R);
     const d = stats(dl, dr);
-    console.log(`${name.padEnd(30)} dry=${(dl.length / sr).toFixed(2)}s peak=${db(s.peak)}dB maxrms300=${db(s.rms)}dB (dry, before gain: peak=${db(d.peak)}dB) render=${ms.toFixed(0)}ms`);
+    console.log(`${name.padEnd(30)} dry=${(dl.length / sr).toFixed(2)}s peak=${db(s.peak)}dB maxrms300=${db(s.rms)}dB (dry, before gain: peak=${db(d.peak)}dB) render=${ms.toFixed(0)}ms gain-to-match-current=${(gain * cur.rms / d.rms).toFixed(3)}`);
     writeFileSync(join(outDir, name), wav(L, R));
     items.push({ L, R, dry: dl.length });
   }
 }
-// 続けて聴き比べる（v=1.0 の grit 0→3、続いて v=0.72 の grit 0→3。間は 0.6 秒）
+// 続けて聴き比べる（v=1.0 の 4 段階、続いて v=0.72 の 4 段階。間は 0.6 秒）
 let total = 0;
 for (const it of items) total += it.dry + Math.round(GAP * sr);
 total += tail;
@@ -121,5 +130,5 @@ for (const it of items) {
   off += it.dry + Math.round(GAP * sr);
 }
 const cs = stats(CL, CR);
-console.log(`${'katsu_compare.wav'.padEnd(30)} len=${(total / sr).toFixed(2)}s peak=${db(cs.peak)}dB`);
-writeFileSync(join(outDir, 'katsu_compare.wav'), wav(CL, CR));
+console.log(`${COMPARE.padEnd(30)} len=${(total / sr).toFixed(2)}s peak=${db(cs.peak)}dB`);
+writeFileSync(join(outDir, COMPARE), wav(CL, CR));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderKatsu, KATSU_GRIT } from '../site/js/synth.js';
+import { renderKatsu, KATSU_GRIT, KATSU_NASAL, KATSU_AIR, biquadCoeffs } from '../site/js/synth.js';
 import { INSTRUMENTS, BUFFER_RENDERERS, BUFFER_LAYERS, makeVoice, renderVoice, renderCymbal, renderBuffer, bufferSeed, makeImpulseResponse, REVERBS } from '../site/js/synth.js';
 
 const sr = 48000;
@@ -156,6 +156,11 @@ for (const def of INSTRUMENTS.filter((d) => d.kind === 'buffer')) {
       const fHi = f0Near(hi, 0.8, def.f0 * 2);
       assert.ok(Math.abs(fLo / def.f0 - 1) < 0.03, `f0 ${fLo} (expected ${def.f0})`);
       assert.ok(Math.abs(fHi / fLo - 2) < 0.06, `ratio ${fHi / fLo}`);
+    } else if (def.id === 'katsu') {
+      // 息の雑音（air）は音程に付いて動かないので、明るさではなく叫びの音程で見る
+      const fLo = f0Near(lo, 0.4, 900);
+      const fHi = f0Near(hi, 0.4, 1800);
+      assert.ok(Math.abs(fHi / fLo - 2) < 0.12, `scream ${fLo}Hz -> ${fHi}Hz`);
     } else {
       assert.ok(brightnessOf(hi) > brightnessOf(lo) * 1.2, `${brightnessOf(hi)} vs ${brightnessOf(lo)}`);
     }
@@ -182,9 +187,10 @@ test('喝！: ざらつき（grit）は既定では変化なし、上げるほ�
   const g0 = renderKatsu(sr, 1.0, 2, 0, { grit: KATSU_GRIT });
   assert.deepEqual(g0[0], base[0]);
   assert.deepEqual(g0[1], base[1]);
-  let prev = brightnessOf(renderKatsu(sr, 1.0, 2, 0, { grit: 0 }));
+  // grit だけの効き目を見るため、鼻腔共鳴と高域の雑音は切る
+  let prev = brightnessOf(renderKatsu(sr, 1.0, 2, 0, { grit: 0, nasal: 0, air: 0 }));
   for (const grit of [1, 2, 3]) {
-    const b = renderKatsu(sr, 1.0, 2, 0, { grit });
+    const b = renderKatsu(sr, 1.0, 2, 0, { grit, nasal: 0, air: 0 });
     assert.equal(b[0].length, base[0].length, 'grit must not change the length');
     const p = peakOf(b);
     assert.ok(p <= 1.0001 && p > 0.5, `grit ${grit}: peak ${p}`);
@@ -194,6 +200,83 @@ test('喝！: ざらつき（grit）は既定では変化なし、上げるほ�
     // 叫びの音程は保たれる
     const f = f0Near(b, 0.45, 1000);
     assert.ok(f > 850 && f < 1250, `grit ${grit}: scream ${f}Hz`);
+  }
+});
+
+/** f を中心とする帯域のエネルギーが全体に占める割合 */
+function bandShare([L, R], f, q) {
+  const c = biquadCoeffs('bandpass', f, q, sr);
+  let band = 0, all = 0;
+  for (const ch of [L, R]) {
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < ch.length; i++) {
+      const x0 = ch[i];
+      const y0 = c.b0 * x0 + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+      band += y0 * y0; all += x0 * x0;
+    }
+  }
+  return band / all;
+}
+
+test('喝！: 鼻腔共鳴（nasal）は既定（3）と一致、上げるほど 3kHz 付近の鳴りが増える', () => {
+  const base = renderBuffer('katsu', sr, 1.0, 2);
+  const n0 = renderKatsu(sr, 1.0, 2, 0, { nasal: KATSU_NASAL });
+  assert.deepEqual(n0[0], base[0]);
+  assert.deepEqual(n0[1], base[1]);
+  let prev = bandShare(renderKatsu(sr, 1.0, 2, 0, { nasal: 0 }), 3200, 1.5);
+  for (const nasal of [1, 2, 3]) {
+    const b = renderKatsu(sr, 1.0, 2, 0, { nasal });
+    assert.equal(b[0].length, base[0].length, 'nasal must not change the length');
+    const p = peakOf(b);
+    assert.ok(p <= 1.0001 && p > 0.5, `nasal ${nasal}: peak ${p}`);
+    const br = bandShare(b, 3200, 1.5);
+    assert.ok(br > prev * 1.1, `nasal ${nasal}: 3kHz share ${br} vs ${prev}`);
+    prev = br;
+    const f = f0Near(b, 0.45, 1000);
+    assert.ok(f > 850 && f < 1250, `nasal ${nasal}: scream ${f}Hz`);
+  }
+});
+
+test('喝！: 高域の雑音（air）は既定（3）と一致、上げるほど 6〜12kHz が増え、鼻腔の鳴りと無音は保たれる', () => {
+  assert.equal(KATSU_AIR, 3);
+  assert.equal(KATSU_NASAL, 3);
+  for (const v of [0.4, 1.0]) {
+    const base = renderBuffer('katsu', sr, v, 2);
+    const a0 = renderKatsu(sr, v, 2, 0, { air: KATSU_AIR });
+    assert.deepEqual(a0[0], base[0]);
+    assert.deepEqual(a0[1], base[1]);
+  }
+  // 10ms ごとの二乗平均のうち、終わり 0.4 秒で最も静かなもの（「ッ」で息を止めている間）
+  const quietest = ([L]) => {
+    let q = Infinity;
+    for (let i = L.length - Math.round(0.4 * sr); i + 480 <= L.length - Math.round(0.1 * sr); i += 480) {
+      let e = 0;
+      for (let k = i; k < i + 480; k++) e += L[k] * L[k];
+      q = Math.min(q, e / 480);
+    }
+    return q;
+  };
+  for (const nasal of [0, 3]) {
+    const ref = renderKatsu(sr, 1.0, 2, 0, { nasal, air: 0 });
+    const ring = bandShare(ref, 3200, 1.5);
+    let prev = bandShare(ref, 8500, 1);
+    for (const air of [1, 2, 3]) {
+      const b = renderKatsu(sr, 1.0, 2, 0, { nasal, air });
+      assert.equal(b[0].length, ref[0].length, 'air must not change the length');
+      const p = peakOf(b);
+      assert.ok(p <= 1.0001 && p > 0.5, `air ${air}: peak ${p}`);
+      const hi = bandShare(b, 8500, 1);
+      assert.ok(hi > prev * 1.12, `nasal ${nasal} air ${air}: 6-12kHz share ${hi} vs ${prev}`);
+      prev = hi;
+      // 3〜4kHz の鳴りは雑音に埋もれない
+      const r = bandShare(b, 3200, 1.5);
+      if (nasal) assert.ok(r > ring * 0.6 && r > hi, `nasal ${nasal} air ${air}: 3kHz share ${r} (ref ${ring}, high ${hi})`);
+      // 声の無いところでは鳴らない
+      assert.ok(quietest(b) <= quietest(ref) + 1e-9, `nasal ${nasal} air ${air}: hiss in the gap ${quietest(b)}`);
+      const f = f0Near(b, 0.45, 1000);
+      assert.ok(f > 850 && f < 1250, `nasal ${nasal} air ${air}: scream ${f}Hz`);
+    }
   }
 });
 
