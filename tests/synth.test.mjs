@@ -161,6 +161,21 @@ for (const def of INSTRUMENTS.filter((d) => d.kind === 'buffer')) {
   });
 }
 
+test('喝！: 高い叫びが 1〜2 秒ほど続き、強いほど高く長い', () => {
+  for (const seed of [1, 2, 3]) {
+    const soft = renderBuffer('katsu', sr, 0.4, seed);
+    const hard = renderBuffer('katsu', sr, 1.0, seed);
+    assert.ok(hard[0].length >= 1.0 * sr && hard[0].length <= 2.1 * sr, `length ${hard[0].length / sr}s`);
+    assert.ok(hard[0].length > soft[0].length, 'harder should be longer');
+    // 伸ばしている最中の音程（裏声の叫び: 700〜1100Hz あたり）
+    const fSoft = f0Near(soft, 0.35, 780);
+    const fHard = f0Near(hard, 0.45, 1000);
+    assert.ok(fSoft > 600 && fSoft < 950, `seed ${seed}: soft scream ${fSoft}Hz`);
+    assert.ok(fHard > 850 && fHard < 1250, `seed ${seed}: hard scream ${fHard}Hz`);
+    assert.ok(fHard > fSoft * 1.1, `seed ${seed}: ${fHard} vs ${fSoft}`);
+  }
+});
+
 for (const name of Object.keys(REVERBS)) {
   test(`残響 ${name}: 有限でエネルギーがある`, () => {
     const [L, R] = makeImpulseResponse(sr, name);

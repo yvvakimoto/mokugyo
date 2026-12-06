@@ -27,11 +27,11 @@
 /* おーん: 口を「お」に開け、最後は「ん」で閉じる */
 .hit .hum { animation: hum 2.3s ease-in-out; }
 .hit .chant { animation: chant 2.3s ease-in-out; }
-/* 喝！: 顔を真っ赤にして怒鳴る */
-.hit .shout { animation: shout 0.5s cubic-bezier(.3, 1.6, .5, 1); }
-.hit .yell { animation: yell 0.5s ease-out; }
-.hit .rage { animation: rage 0.6s ease-out; }
-.hit .pop { animation: pop 0.75s ease-out; }
+/* 喝！: 顔を真っ赤にしてのけぞり、震えながら絶叫する（音の長さに合わせて強いほど長い） */
+.hit .shout { animation: shout calc(0.9s + 0.6s * var(--v)) ease-out; }
+.hit .yell { animation: yell calc(0.9s + 0.6s * var(--v)) ease-out; }
+.hit .rage { animation: rage calc(1s + 0.6s * var(--v)) ease-out; }
+.hit .pop { animation: pop calc(1s + 0.6s * var(--v)) ease-out; }
 
 @keyframes puff {
   0% { transform: scale(1); }
@@ -83,21 +83,35 @@
 }
 @keyframes shout {
   0% { transform: scale(1) rotate(0); }
-  14% { transform: scale(calc(1 + .16 * var(--v))) rotate(7deg); }
-  40% { transform: scale(calc(1 + .1 * var(--v))) rotate(5deg); }
+  5% { transform: scale(calc(1 + .1 * var(--v))) rotate(8deg); }
+  12% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-10deg - 8deg * var(--v))); }
+  20% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-7deg - 8deg * var(--v))) translateX(1.5px); }
+  28% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-11deg - 8deg * var(--v))) translateX(-1.5px); }
+  36% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-7deg - 8deg * var(--v))) translateX(1.5px); }
+  44% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-11deg - 8deg * var(--v))) translateX(-1.5px); }
+  52% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-7deg - 8deg * var(--v))) translateX(1.5px); }
+  60% { transform: scale(calc(1 + .2 * var(--v))) rotate(calc(-11deg - 8deg * var(--v))) translateX(-1.5px); }
+  70% { transform: scale(calc(1 + .22 * var(--v))) rotate(calc(-8deg - 8deg * var(--v))); }
+  82% { transform: scale(1.05) rotate(12deg); }
   100% { transform: scale(1) rotate(0); }
 }
 @keyframes yell {
-  0%, 100% { transform: scale(1); } 12% { transform: scale(1.25, calc(1.2 + .5 * var(--v))); } 45% { transform: scale(1.2, calc(1.15 + .4 * var(--v))); }
-  62% { transform: scale(.7, .35); }
+  0%, 100% { transform: scale(1); }
+  10% { transform: scale(1.3, calc(1.3 + .7 * var(--v))); }
+  70% { transform: scale(1.35, calc(1.4 + .8 * var(--v))); }
+  78% { transform: scale(.7, .3); }
+  88% { transform: scale(.8, .5); }
 }
-@keyframes rage { 0%, 100% { opacity: 0; } 15% { opacity: calc(.2 + .5 * var(--v)); } 50% { opacity: calc(.15 + .35 * var(--v)); } }
+@keyframes rage { 0%, 100% { opacity: 0; } 12% { opacity: calc(.25 + .45 * var(--v)); } 72% { opacity: calc(.35 + .55 * var(--v)); } }
 @keyframes pop {
   0% { opacity: 0; transform: scale(.2) rotate(-25deg); }
-  16% { opacity: 1; transform: scale(calc(1 + .3 * var(--v))) rotate(8deg); }
-  30% { opacity: 1; transform: scale(1) rotate(-4deg); }
-  70% { opacity: 1; transform: scale(1.05) rotate(3deg); }
-  100% { opacity: 0; transform: scale(1.3) rotate(10deg); }
+  10% { opacity: 1; transform: scale(calc(1 + .3 * var(--v))) rotate(8deg); }
+  20% { opacity: 1; transform: scale(1) rotate(-4deg); }
+  35% { opacity: 1; transform: scale(1.08) rotate(4deg); }
+  50% { opacity: 1; transform: scale(1) rotate(-4deg); }
+  65% { opacity: 1; transform: scale(1.1) rotate(4deg); }
+  80% { opacity: 1; transform: scale(calc(1.1 + .25 * var(--v))) rotate(-3deg); }
+  100% { opacity: 0; transform: scale(1.5) rotate(10deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

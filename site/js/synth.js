@@ -211,8 +211,8 @@ export const INSTRUMENTS = [
   },
   {
     id: 'katsu', name: '喝！', reading: 'かつ', key: 'N', kind: 'buffer', render: 'katsu', pitched: true,
-    desc: '禅の一喝。「カーッ！」ではなく「カツッ！」',
-    variants: 3, choke: true, gain: 0.6, pan: 0.05,
+    desc: '人間離れしたハイトーンの絶叫。「カァァーーッツ！」',
+    variants: 3, choke: true, gain: 0.52, pan: 0.05,
   },
 ];
 
@@ -914,52 +914,123 @@ export function renderOm(sr, velocity = 0.7, seed = 1, tune = 0) {
   return finishBuffer(L, R, sr, v, 0.1);
 }
 
-// ---------------------------------------------------------------- 喝！: 「カ」(/k/ の破裂＋張り上げた /a/) ＋「ツッ」(/ts/ の摩擦、母音は無声化)
-export const KATSU_SECONDS = 0.6;
+// ---------------------------------------------------------------- 喝！: 人間離れしたハイトーンの絶叫「カァァーーッ…ツ！」
+//  /k/ の破裂 → 地声の「カ」 → 裏返って突き抜ける高い叫び（速く深くなるビブラート）→ 最後にしゃくり上げるか落ちる → 「ツ！」
+//  声帯の乱れ（一周期おきの乱れ＝倍周期）、仮声帯のがなり、1 オクターブ下と 5 度上の「もう一人」、
+//  マイクとアンプが歪んだような飽和で、人の声でありながら人でない感じにする
+export const KATSU_SECONDS = 2.1; // 最大の長さ（実際の長さは強さで変わる）
 
 export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0) {
   const rng = mulberry32(seed * 2749 + 97);
   const v = clamp(velocity, 0.02, 1);
   const pitch = 2 ** (tune / 12);
-  const len = Math.round(KATSU_SECONDS * sr);
+  const tk = pitch ** 0.25;
+  const iV = Math.round(0.004 * sr);
+  const tV = 0.03; // 破裂から声が出るまで（有気音）
+  const dChest = 0.06 + 0.03 * rng(); // 地声の「カ」
+  const tJ = tV + dChest; // 裏返り始め
+  const dJ = 0.055 + 0.02 * rng();
+  const dS = lerp(0.5, 1.15, v) * (0.92 + 0.16 * rng()); // 叫びを伸ばす長さ
+  const tC = tJ + dJ + dS; // 舌先で息を止める
+  const dF = 0.11 + 0.05 * rng(); // 最後の音程の跳ね
+  const rip = rng() < 0.5 ? 2.5 + 2 * rng() : -(5 + 4 * rng()); // しゃくり上げ or 落ち（半音）
+  const fChest = lerp(250, 330, v) * pitch * (1 + 0.03 * gauss(rng));
+  const fScream = lerp(700, 1050, v) * pitch * (1 + 0.02 * gauss(rng));
+  const vibHz0 = 6.0 + 0.6 * rng();
+  const tS = tC + 0.04 + 0.012 * rng(); // /ts/ の開放
+  const len = Math.min(Math.round(KATSU_SECONDS * sr), Math.round((tS + 0.26) * sr));
   const L = new Float32Array(len);
   const R = new Float32Array(len);
-  const tk = pitch ** 0.25;
-  const tV = 0.03; // 破裂から声が出るまで（有気音）
-  const dV = 0.15 + 0.05 * v + 0.02 * rng();
-  const tC = tV + dV; // 舌先で息を止める（促音）
-  const fPeak = lerp(235, 335, v) * pitch * (1 + 0.03 * gauss(rng));
-  const fallSt = 6 + 3 * rng();
+  const raspSeed = [rng(), rng(), rng(), rng(), rng(), rng()];
 
-  // 声（叫び）
-  const voice = new Float32Array(len);
-  const iV = Math.round(0.004 * sr);
-  renderVocal(voice, sr, rng, iV, Math.min(len, Math.round((tC + 0.06) * sr)), (t, c) => {
-    const u = clamp((t - tV) / dV, 0, 1);
-    c.f0 = fPeak * (0.84 + 0.16 * smooth((t - tV) / 0.035)) * 2 ** ((-fallSt * u ** 1.6) / 12);
-    c.voice = smooth((t - tV + 0.006) / 0.014);
-    c.asp = 0.03 + 0.5 * Math.exp(-Math.max(0, t - 0.004) / 0.014);
-    c.amp = 1 - smooth((t - tC) / 0.016);
-    c.oq = 0.46 - 0.06 * v;
-    c.tilt = lerp(2400, 6500, v);
-    c.rough = (0.1 + 0.14 * v) * (0.5 + 0.5 * u);
-    const k = smooth(t / 0.05); // 軟口蓋の閉鎖から /a/ へ
-    const e = smooth((t - (tC - 0.04)) / 0.045); // /a/ から歯茎の閉鎖へ
-    c.F[0] = lerp(lerp(420, 890, k), 470, e) * tk;
-    c.F[1] = lerp(lerp(1800, 1330, k), 1680, e) * tk;
-    c.F[2] = lerp(2150, 2680, k) * tk;
-    c.F[3] = 3550 * tk;
-    c.F[4] = 4500 * tk;
-    c.B[0] = 95; c.B[1] = 105; c.B[2] = 160; c.B[3] = 220; c.B[4] = 320;
-  }, 0.02, 0.08);
+  // 声の層: mult = 音程の倍率、layer = 0 主役 / 1 下の声 / 2 上の声
+  const makeCtl = (mult, layer) => {
+    let vibPh = 0;
+    const r2 = mulberry32(seed * 811 + layer * 53 + 7);
+    const rasp = wander(r2, [3.1, 7.3, 13.7]);
+    return (t, c) => {
+      const s = smooth((t - tJ) / dJ); // 0: 地声 1: 叫び
+      const u = clamp((t - tJ - dJ) / dS, 0, 1);
+      vibPh += (TAU * (vibHz0 + 1.6 * u) * 32) / sr;
+      const vib = (0.2 + 1.0 * smooth(u / 0.7)) * (0.55 + 0.5 * v) * s * Math.sin(vibPh);
+      const semis = vib
+        + 1.0 * Math.exp(-Math.max(0, t - tJ - dJ) / 0.045) * s // 裏返った勢いで行き過ぎる
+        + rip * smooth((t - (tC - dF)) / dF) ** 1.5;
+      const f0 = fChest * (0.85 + 0.15 * smooth((t - tV) / 0.03)) * (fScream / fChest) ** s * 2 ** (semis / 12);
+      c.f0 = f0 * mult;
+      c.voice = smooth((t - tV + 0.006) / 0.014);
+      c.asp = 0.03 + 0.5 * Math.exp(-Math.max(0, t - 0.004) / 0.014) + (0.07 + 0.13 * v) * s; // 仮声帯を抜ける息
+      const flip = Math.exp(-(((t - tJ - dJ * 0.5) / 0.018) ** 2)); // 裏返る瞬間に声が一瞬かすれる
+      c.amp = (1 - 0.35 * flip) * (0.85 + 0.15 * u) * (1 - smooth((t - tC) / 0.02)) * (layer ? smooth((t - tJ) / 0.1) : 1);
+      c.oq = lerp(0.46, 0.5 - 0.1 * v, s);
+      c.tilt = lerp(lerp(2800, 6000, v), lerp(3600, 9500, v), s);
+      // 声帯の乱れは出たり引っ込んだりする
+      c.rough = clamp((0.12 + 0.3 * v) * (0.55 + 0.6 * rasp(t)) + (layer === 1 ? 0.3 : 0) + 0.2 * flip, 0, 0.7);
+      const k = smooth(t / 0.05); // 軟口蓋の閉鎖から /a/ へ
+      const e = smooth((t - (tC - 0.035)) / 0.04); // /a/ から歯茎の閉鎖へ
+      // 高い声では第1フォルマントを基本周波数に寄せる（大きく口を開ける）
+      const F1 = lerp(lerp(420, 880, k) * tk, clamp(f0 * 1.06, 950 * tk, 1350 * tk), s);
+      c.F[0] = lerp(F1, 480 * tk, e);
+      c.F[1] = lerp(lerp(lerp(1800, 1330, k), 1650, s), 1850, e) * tk;
+      c.F[2] = lerp(lerp(2150, 2700, k), 2900, s) * tk;
+      c.F[3] = lerp(3550, 3450, s) * tk;
+      c.F[4] = lerp(4500, 4150, s) * tk;
+      c.B[0] = lerp(95, 130, s); c.B[1] = lerp(105, 140, s); c.B[2] = 170; c.B[3] = 210; c.B[4] = 300;
+    };
+  };
+  const iEnd = Math.min(len, Math.round((tC + 0.06) * sr));
+  const layers = [[1, 0, 1], [0.5 * 1.004, 1, 0.3 + 0.25 * v], [1.5 * 0.997, 2, 0.12 + 0.14 * v]].map(([mult, layer, g]) => {
+    const b = new Float32Array(len);
+    renderVocal(b, sr, mulberry32(seed * 1231 + layer * 17 + 3), iV, iEnd, makeCtl(mult, layer), 0.022, 0.09);
+    let p = 1e-9;
+    for (let i = 0; i < len; i++) p = Math.max(p, Math.abs(b[i]));
+    return [b, g / p];
+  });
+
+  // 仮声帯のがなり（70〜100Hz くらいの不規則な震え）と、歪み（マイクとアンプの飽和）
+  const drive = lerp(1.5, 6.5, v);
+  const bias = 0.18;
+  const sat = (x) => Math.tanh(drive * x + bias);
+  const sat0 = Math.tanh(bias);
+  const growlHz = 72 + 30 * raspSeed[0];
+  const growlW = wander(mulberry32(seed * 97 + 5), [2.3, 5.9]);
+  const mix = [[1, 1.25, 0.7], [1, 0.75, 1.3]]; // 下の声は左寄り、上の声は右寄り
+  [L, R].forEach((out, ch) => {
+    let gph = raspSeed[1] * TAU, prev = 0, pk = 1e-9;
+    const x = new Float32Array(len);
+    for (let i = 0; i < iEnd; i++) {
+      let y = 0;
+      for (let k = 0; k < 3; k++) y += layers[k][0][i] * layers[k][1] * mix[ch][k];
+      const t = (i - iV) / sr;
+      const s = smooth((t - tJ) / (dJ + 0.1));
+      gph += (TAU * growlHz * (1 + 0.2 * growlW(t))) / sr;
+      const g = 0.5 + 0.5 * Math.sin(gph);
+      y *= 1 - (0.2 + 0.35 * v) * s * g * g;
+      x[i] = y;
+      pk = Math.max(pk, Math.abs(y));
+    }
+    for (let i = 0; i < iEnd; i++) {
+      // 2 倍のオーバーサンプリングで折り返しを減らす
+      const a = x[i] / pk;
+      const y = 0.5 * (sat(0.5 * (prev + a)) + sat(a)) - sat0;
+      prev = a;
+      x[i] = y;
+    }
+    // マイクとスピーカーの色: 低域を切り、3kHz 付近を突き出し、超高域を丸める
+    const pres = Float32Array.from(x);
+    filterInPlace(pres, biquadCoeffs('bandpass', 3100 * tk, 1.1, sr));
+    for (let i = 0; i < len; i++) x[i] += pres[i] * (0.5 + 0.5 * v);
+    filterInPlace(x, biquadCoeffs('highpass', 170, 0.7, sr));
+    filterInPlace(x, biquadCoeffs('lowpass', Math.min(sr * 0.45, 9500 * tk), 0.7, sr));
+    for (let i = 0; i < len; i++) out[i] += x[i];
+  });
   let vp = 1e-9;
-  for (let i = 0; i < len; i++) vp = Math.max(vp, Math.abs(voice[i]));
-  for (let i = 0; i < len; i++) { const y = voice[i] / vp; L[i] += y; R[i] += y; }
+  for (let i = 0; i < len; i++) vp = Math.max(vp, Math.abs(L[i]), Math.abs(R[i]));
+  for (let i = 0; i < len; i++) { L[i] /= vp; R[i] /= vp; }
 
   // 子音の雑音（左右で別の雑音にして少し広げる）
-  const tS = tC + 0.042 + 0.012 * rng(); // /ts/ の開放
-  const dS = 0.032 + 0.016 * v;
-  const sLvl = 0.3 + 0.38 * v;
+  const dTs = 0.034 + 0.02 * v;
+  const sLvl = 0.4 + 0.4 * v;
   for (const [buf, s] of [[L, 1], [R, 2]]) {
     const r2 = mulberry32(seed * 389 + s);
     // /k/ の破裂: 軟口蓋の破裂は 2kHz 付近にまとまる
@@ -969,12 +1040,12 @@ export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0) {
     filterInPlace(kb, biquadCoeffs('bandpass', 1950 * tk, 2.2, sr));
     filterInPlace(kb2, biquadCoeffs('bandpass', 3700 * tk, 2.5, sr));
     const i0 = Math.round(0.003 * sr);
-    for (let i = 0; i < kb.length; i++) buf[i0 + i] += (kb[i] * 1.5 + kb2[i] * 0.7) * (0.6 + 0.4 * v);
+    for (let i = 0; i < kb.length; i++) buf[i0 + i] += (kb[i] * 1.6 + kb2[i] * 0.8) * (0.6 + 0.4 * v);
     // /ts/: 鋭い開放のあと高い摩擦音が尾を引く
-    const sb = noiseBuf(Math.round(0.2 * sr), r2);
+    const sb = noiseBuf(Math.round(0.22 * sr), r2);
     for (let i = 0; i < sb.length; i++) {
       const t = i / sr;
-      sb[i] *= (1 - Math.exp(-t / 0.0012)) * (0.6 * Math.exp(-t / 0.005) + 0.4 * Math.exp(-t / dS)) * (1 - smooth((t - 0.14) / 0.06));
+      sb[i] *= (1 - Math.exp(-t / 0.0012)) * (0.6 * Math.exp(-t / 0.005) + 0.4 * Math.exp(-t / dTs)) * (1 - smooth((t - 0.15) / 0.07));
     }
     const sb2 = Float32Array.from(sb);
     filterInPlace(sb, biquadCoeffs('highpass', 4300 * tk, 1.1, sr));
