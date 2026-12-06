@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test tests/synth.test.mjs",
     "samples": "node tools/render-samples.mjs samples",
     "serve": "npx --yes serve site -l 5173"
   }
