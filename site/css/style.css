@@ -408,6 +408,22 @@ body.building .pad-icon svg { animation: buzz 0.14s linear infinite; }
   opacity: 0; pointer-events: none;
 }
 .flash.go { animation: flash 1.6s ease-out; }
+/* 輪廻：成仏の金の光の逆、暗い藍に沈む */
+.flash.rinne { color: #b9c3e6; background: radial-gradient(circle, rgba(10, 12, 30, 0.85), rgba(20, 24, 60, 0.45) 45%, transparent 75%);
+  text-shadow: 0 0 40px rgba(110, 130, 220, 0.8); }
+.flash.go.rinne { animation: rinneFlash 1.8s ease-in; }
+@keyframes rinneFlash { 0% { opacity: 0; transform: rotate(0) scale(0.6); } 20% { opacity: 1; transform: rotate(-200deg) scale(1); } 70% { opacity: 0.85; transform: rotate(-340deg) scale(1); } 100% { opacity: 0; transform: rotate(-360deg) scale(0.3); } }
+
+/* 輪廻ボタン（成仏の対） */
+.rinne {
+  border: 1px solid #4a5a8e; border-radius: 999px; padding: 6px 16px;
+  background: linear-gradient(180deg, #34406a, #1b2140); color: #d6ddf5;
+  font-family: var(--mincho); font-weight: 700; letter-spacing: 0.2em;
+  box-shadow: 0 4px 14px rgba(50, 70, 140, 0.3);
+}
+.rinne kbd { color: #d6ddf5; border-color: rgba(255, 255, 255, 0.3); letter-spacing: 0; }
+.rinne:hover { filter: brightness(1.15); }
+.rinne.armed { letter-spacing: 0.05em; animation: buzz 0.18s linear infinite; border-color: #8fa2e0; }
 @keyframes flash { 0% { opacity: 0; transform: scale(1.4); } 8% { opacity: 1; transform: scale(1); } 60% { opacity: 0.8; } 100% { opacity: 0; transform: scale(0.96); } }
 
 /* ------------------------------------------------ 般若心経 RTA */

@@ -471,7 +471,8 @@ function updatePlayButton() {
 
 // ---------------------------------------------------------------- 視覚（音と同期）
 const visQueue = [];
-engine.onHit = (id, t, vel) => visQueue.push({ kind: 'hit', id, t, vel });
+let noKudoku = false; // 輪廻の音は功徳に数えない
+engine.onHit = (id, t, vel) => visQueue.push({ kind: 'hit', id, t, vel, noKudoku });
 seq.onStep = (slot, t) => visQueue.push({ kind: 'step', slot, t });
 let markedSlot = -1;
 function clearStepMark() {
@@ -486,8 +487,8 @@ function frame() {
       const ev = visQueue.shift();
       if (ev.kind === 'hit') {
         const pad = padEls[ev.id];
-        addKudoku(1, pad);
-        if (ev.id === 'mokugyo') rtaAdvance();
+        if (!ev.noKudoku) addKudoku(1, pad);
+        if (ev.id === 'mokugyo' && !ev.noKudoku) rtaAdvance();
         if (pad) {
           const icon = pad.firstElementChild;
           icon.classList.remove('hit');
@@ -509,7 +510,8 @@ function frame() {
       } else if (ev.kind === 'drop') {
         document.body.classList.remove('building');
         const fl = $('#flash');
-        fl.classList.remove('go');
+        fl.textContent = '成仏';
+        fl.classList.remove('go', 'rinne');
         void fl.offsetWidth;
         fl.classList.add('go');
         addKudoku(100, $('#enso-wrap'));
@@ -588,6 +590,63 @@ async function jobutsu() {
   visQueue.push({ kind: 'build', t: r.start }, { kind: 'drop', t: r.drop });
 }
 $('#jobutsu').addEventListener('click', jobutsu);
+
+// ---------------------------------------------------------------- 輪廻（功徳リセット。成仏の対）
+// 誤って功徳を失わないよう、1 回目で構え、3 秒以内にもう一度押すと生まれ直す
+let rinneArmed = 0, rinneTimer, rinneAnim;
+async function rinne() {
+  const btn = $('#rinne');
+  if (performance.now() - rinneArmed > 3000) {
+    rinneArmed = performance.now();
+    btn.classList.add('armed');
+    btn.firstChild.textContent = 'もう一度で輪廻 ';
+    clearTimeout(rinneTimer);
+    rinneTimer = setTimeout(disarmRinne, 3000);
+    toast(kudoku ? `功徳 ${kudoku.toLocaleString('ja-JP')} を手放しますか？もう一度押すと輪廻します` : 'まだ功徳がありません。もう一度押しても何も起きません');
+    return;
+  }
+  disarmRinne();
+  const lost = kudoku;
+  kudoku = 0;
+  clearTimeout(kudokuSave);
+  localStorage.setItem(KUDOKU, '0');
+  // 数字がぐるぐる減っていく
+  cancelAnimationFrame(rinneAnim);
+  const t0 = performance.now(), dur = Math.min(1600, 400 + lost);
+  const spin = () => {
+    const k = Math.min(1, (performance.now() - t0) / dur);
+    $('#kudoku-n').textContent = Math.round(lost * (1 - k) ** 2).toLocaleString('ja-JP');
+    if (k < 1) rinneAnim = requestAnimationFrame(spin);
+    else renderKudoku();
+  };
+  spin();
+  document.body.classList.remove('enlightened');
+  $('#kudoku').animate([{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(-720deg) scale(0.6)' }, { transform: 'rotate(-720deg) scale(1)' }], { duration: 1100, easing: 'ease-in-out' });
+  const fl = $('#flash');
+  fl.textContent = '輪廻';
+  fl.classList.remove('go', 'rinne');
+  void fl.offsetWidth;
+  fl.classList.add('go', 'rinne');
+  // 成仏の「ドーン」の逆：低い声と鐘が沈んでいく
+  await engine.init();
+  const t = engine.now + 0.02;
+  noKudoku = true;
+  engine.play('om', 0.8, t);
+  engine.play('bonsho', 0.7, t + 0.05);
+  engine.play('mokugyo_l', 0.9, t);
+  engine.play('mokugyo', 0.6, t + 0.35);
+  engine.play('mokugyo', 0.42, t + 0.75);
+  noKudoku = false;
+  toast(lost ? `輪廻転生。功徳 ${lost.toLocaleString('ja-JP')} は露と消え、またゼロから` : '輪廻転生。もとからゼロでした');
+}
+function disarmRinne() {
+  rinneArmed = 0;
+  clearTimeout(rinneTimer);
+  const btn = $('#rinne');
+  btn.classList.remove('armed');
+  btn.firstChild.textContent = '輪廻 ';
+}
+$('#rinne').addEventListener('click', rinne);
 
 // ---------------------------------------------------------------- 般若心経 RTA
 const SUTRA = '摩訶般若波羅蜜多心経 観自在菩薩 行深般若波羅蜜多時 照見五蘊皆空 度一切苦厄 舎利子 色不異空 空不異色 色即是空 空即是色 受想行識 亦復如是 舎利子 是諸法空相 不生不滅 不垢不浄 不増不減 是故空中 無色 無受想行識 無眼耳鼻舌身意 無色声香味触法 無眼界 乃至無意識界 無無明 亦無無明尽 乃至無老死 亦無老死尽 無苦集滅道 無智亦無得 以無所得故 菩提薩埵 依般若波羅蜜多故 心無罣礙 無罣礙故 無有恐怖 遠離一切顛倒夢想 究竟涅槃 三世諸仏 依般若波羅蜜多故 得阿耨多羅三藐三菩提 故知般若波羅蜜多 是大神呪 是大明呪 是無上呪 是無等等呪 能除一切苦 真実不虚 故説般若波羅蜜多呪 即説呪曰 羯諦羯諦 波羅羯諦 波羅僧羯諦 菩提薩婆訶 般若心経';
@@ -766,6 +825,8 @@ window.addEventListener('keydown', async (e) => {
       togglePlay(); break;
     case 'b': case 'B':
       jobutsu(); break;
+    case 'r': case 'R':
+      rinne(); break;
     case 't': case 'T':
       tap(); break;
     case 'Escape':
