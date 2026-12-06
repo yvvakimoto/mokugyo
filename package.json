@@ -1,0 +1,10 @@
+{
+  "name": "mokugyo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "samples": "node tools/render-samples.mjs samples",
+    "serve": "npx --yes serve site -l 5173"
+  }
+}

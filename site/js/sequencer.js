@@ -1,0 +1,110 @@
+// 先読み型のスケジューラ。タイマーは Worker で回し、背景タブでも拍が乱れにくくする。
+import { INSTRUMENTS, gauss, mulberry32 } from './synth.js';
+
+export const SLOTS = 32; // 16 拍 × 裏拍（2 分割）
+export const CELL_VEL = [0, 0.42, 0.7, 1.0]; // 0:なし 1:弱 2:中 3:強
+
+const TIMER_SRC = `let id=null;onmessage=e=>{clearInterval(id);id=null;if(e.data==='start')id=setInterval(()=>postMessage(0),20)}`;
+
+export class Sequencer {
+  /**
+   * @param {import('./engine.js').Engine} engine
+   * @param {() => object} getState  現在の設定（bpm, beats, subdiv, pattern, humanize, ramp）
+   */
+  constructor(engine, getState) {
+    this.engine = engine;
+    this.getState = getState;
+    this.playing = false;
+    this.rng = mulberry32((Math.random() * 1e9) >>> 0);
+    this.onStep = null;
+    this.onStop = null;
+    try {
+      this.timer = new Worker(URL.createObjectURL(new Blob([TIMER_SRC], { type: 'text/javascript' })));
+      this.timer.onmessage = () => this.tick();
+    } catch {
+      this.timer = null;
+    }
+  }
+
+  async start() {
+    await this.engine.init();
+    this.engine.restoreFader();
+    this.playing = true;
+    this.slot = 0;
+    this.next = this.engine.now + 0.08;
+    this.startTime = this.next;
+    this.sleepAt = null;
+    this.fading = false;
+    this.armSleep();
+    if (this.timer) this.timer.postMessage('start');
+    else this.fallback = setInterval(() => this.tick(), 20);
+    this.tick();
+  }
+
+  stop() {
+    this.playing = false;
+    if (this.timer) this.timer.postMessage('stop');
+    clearInterval(this.fallback);
+    this.onStop?.();
+  }
+
+  /** 就寝タイマー（分）。再生中に変えた場合はその時点から数え直す */
+  armSleep() {
+    const m = this.getState().sleepMin;
+    this.sleepAt = m > 0 ? performance.now() + m * 60000 : null;
+    this.fading = false;
+    this.engine.restoreFader();
+  }
+
+  bpmAt(time) {
+    const s = this.getState();
+    if (!s.ramp.on || !this.playing) return s.bpm;
+    const k = Math.min(1, Math.max(0, (time - this.startTime) / Math.max(1, s.ramp.seconds)));
+    // 読経のように、はじめゆっくり→だんだん速く（緩やかな S 字）
+    const e = k * k * (3 - 2 * k);
+    return s.bpm + (s.ramp.target - s.bpm) * e;
+  }
+
+  get currentBpm() { return this.bpmAt(this.engine.now); }
+
+  tick() {
+    if (!this.playing) return;
+    if (this.sleepAt && !this.fading && performance.now() >= this.sleepAt) {
+      this.fading = true;
+      this.engine.fadeOut(10);
+      setTimeout(() => { if (this.playing && this.fading) this.stop(); this.engine.restoreFader(); }, 10500);
+    }
+    const ahead = document.hidden ? 1.5 : 0.15;
+    const now = this.engine.now;
+    if (this.next < now - 0.2) this.next = now + 0.05; // 長く止まっていたら追いつかせない
+    while (this.next < now + ahead) {
+      this.scheduleSlot(this.slot, this.next);
+      const spb = 60 / this.bpmAt(this.next);
+      this.next += spb / 2;
+      this.slot = (this.slot + 1) % SLOTS;
+      const s = this.getState();
+      if (this.slot >= s.beats * 2) this.slot = 0;
+    }
+  }
+
+  scheduleSlot(slot, time) {
+    const s = this.getState();
+    const n = s.beats * 2;
+    if (slot >= n) return;
+    const onBeat = slot % 2 === 0;
+    if (!onBeat && s.subdiv === 1) return;
+    const spb = 60 / this.bpmAt(time);
+    for (const def of INSTRUMENTS) {
+      const cell = s.pattern[def.id]?.[slot] ?? 0;
+      if (!cell) continue;
+      const hv = s.humanize.vel / 100;
+      const ht = s.humanize.time / 1000;
+      let vel = CELL_VEL[cell] * (1 + gauss(this.rng) * hv * 0.5);
+      vel = Math.min(1, Math.max(0.05, vel));
+      // 揺らぎは拍の長さに比例して控えめに（速いテンポで崩れないように）
+      const jitter = Math.max(-spb * 0.12, Math.min(spb * 0.12, gauss(this.rng) * ht * 0.5));
+      this.engine.play(def.id, vel, time + jitter);
+    }
+    this.onStep?.(slot, time);
+  }
+}
