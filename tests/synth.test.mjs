@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { renderKatsu, KATSU_GRIT } from '../site/js/synth.js';
 import { INSTRUMENTS, BUFFER_RENDERERS, BUFFER_LAYERS, makeVoice, renderVoice, renderCymbal, renderBuffer, bufferSeed, makeImpulseResponse, REVERBS } from '../site/js/synth.js';
 
 const sr = 48000;
@@ -173,6 +174,26 @@ test('喝！: 高い叫びが 1〜2 秒ほど続き、強いほど高く長い',
     assert.ok(fSoft > 600 && fSoft < 950, `seed ${seed}: soft scream ${fSoft}Hz`);
     assert.ok(fHard > 850 && fHard < 1250, `seed ${seed}: hard scream ${fHard}Hz`);
     assert.ok(fHard > fSoft * 1.1, `seed ${seed}: ${fHard} vs ${fSoft}`);
+  }
+});
+
+test('喝！: ざらつき（grit）は既定では変化なし、上げるほど高域が増える', () => {
+  const base = renderBuffer('katsu', sr, 1.0, 2);
+  const g0 = renderKatsu(sr, 1.0, 2, 0, { grit: KATSU_GRIT });
+  assert.deepEqual(g0[0], base[0]);
+  assert.deepEqual(g0[1], base[1]);
+  let prev = brightnessOf(renderKatsu(sr, 1.0, 2, 0, { grit: 0 }));
+  for (const grit of [1, 2, 3]) {
+    const b = renderKatsu(sr, 1.0, 2, 0, { grit });
+    assert.equal(b[0].length, base[0].length, 'grit must not change the length');
+    const p = peakOf(b);
+    assert.ok(p <= 1.0001 && p > 0.5, `grit ${grit}: peak ${p}`);
+    const br = brightnessOf(b);
+    assert.ok(br > prev * 1.05, `grit ${grit}: brightness ${br} vs ${prev}`);
+    prev = br;
+    // 叫びの音程は保たれる
+    const f = f0Near(b, 0.45, 1000);
+    assert.ok(f > 850 && f < 1250, `grit ${grit}: scream ${f}Hz`);
   }
 });
 
