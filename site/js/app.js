@@ -16,8 +16,9 @@ const CHAR = { '.': 0, w: 1, m: 2, S: 3 };
 const PRESETS = [
   { id: 'dokyo', name: '読経（基本）', desc: '木魚が一定の拍を刻み、一巡の頭で鏧子が鳴る。いちばん素朴な形。',
     bpm: 84, beats: 8, subdiv: 1, p: { mokugyo: 'Smmmmmmm', keisu: 'm.......' } },
-  { id: 'hannya', name: '般若心経', desc: '一字一打の速い木魚。四分ほどかけて、だんだん速くなっていく。',
-    bpm: 112, beats: 16, subdiv: 1, ramp: { on: true, target: 150, seconds: 240 },
+  { id: 'hannya-rta', alias: ['hannya'], name: '般若心経', tag: 'RTA', rta: true,
+    desc: '木魚の一打で一字。開始のテンポから少しずつ速くなり（開始 +38 BPM まで）、読み切るまでのタイムを計る。速さは開始 BPM で決める。',
+    bpm: 112, beats: 16, subdiv: 1, ramp: { on: true, delta: 38, seconds: 240 },
     p: { mokugyo: 'S' + 'm'.repeat(15), keisu: 'S...............' } },
   { id: 'zazen', name: '坐禅・瞑想', desc: '鏧子とりんだけが間をおいて響く。長い余韻のための型。',
     bpm: 40, beats: 16, subdiv: 1, p: { keisu: 'm...............', rin: '........w.......' } },
@@ -71,11 +72,6 @@ const PRESETS = [
       mokugyo_l: 'S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....',
       mokugyo:   '..w...w...w.w...w...w...w...w.w...ww..ww..w.ww..ww..ww..ww..w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwm.w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwmwmwmm',
     } },
-  // ---- 遊び
-  { id: 'hannya-rta', name: '般若心経 RTA', tag: '遊び', rta: true,
-    desc: '木魚の一打で一字。だんだん 480 BPM まで速くなり、読み切るまでのタイムを計る。',
-    bpm: 100, beats: 4, subdiv: 1, ramp: { on: true, target: 480, seconds: 60 },
-    p: { mokugyo: 'Smmm', mokugyo_l: 'm...' } },
 ];
 
 function emptyPattern() {
@@ -183,7 +179,7 @@ function applyURL() {
     state.beats = clampInt(q.get('beats'), 1, 32, 8);
     state.subdiv = [1, 2, 4].includes(+q.get('sub')) ? +q.get('sub') : 1;
     state.swing = Math.min(0.6, Math.max(0, parseFloat(q.get('swing')) || 0));
-    state.ramp = { ...state.ramp, on: false };
+    state.ramp = { ...state.ramp, on: false, delta: undefined };
     const stride = RES / state.subdiv;
     state.pattern = emptyPattern();
     for (const d of INSTRUMENTS) {
@@ -368,7 +364,7 @@ function applyPresetState(i) {
   state.swing = pr.swing ?? 0;
   state.pattern = patternFromPreset(pr);
   state.marks = pr.marks ? pr.marks.map((m) => m * (RES / pr.subdiv)) : null;
-  state.ramp = pr.ramp ? { ...pr.ramp } : { ...state.ramp, on: false };
+  state.ramp = pr.ramp ? { target: state.ramp.target, ...pr.ramp } : { ...state.ramp, on: false, delta: undefined };
 }
 
 // ---------------------------------------------------------------- 楽器ごとの設定
@@ -416,6 +412,7 @@ function setBpm(v, { fromInput = false } = {}) {
   state.bpm = v;
   if (!fromInput) $('#bpm').value = v;
   $('#bpm-range').value = v;
+  if (state.ramp.delta != null) syncUI(); // 到達テンポ（開始 + 差）の表示を更新
   save();
 }
 
@@ -634,6 +631,12 @@ function renderRta() {
 buildSutra();
 
 // ---------------------------------------------------------------- UI の同期とイベント
+/** 緩急の到達テンポ。delta があれば「開始 BPM + delta」 */
+function rampTargetBpm() {
+  const r = state.ramp;
+  return r.delta != null ? Math.min(BPM_MAX, state.bpm + r.delta) : r.target;
+}
+
 function syncUI() {
   $('#bpm').value = state.bpm;
   $('#bpm-range').value = state.bpm;
@@ -650,9 +653,10 @@ function syncUI() {
   $('#ht-val').textContent = `${state.humanize.time} ms`;
   $('#hv-val').textContent = `${state.humanize.vel} %`;
   $('#ramp-on').checked = state.ramp.on;
-  $('#ramp-target').value = state.ramp.target;
+  const rampTarget = rampTargetBpm();
+  $('#ramp-target').value = rampTarget;
   $('#ramp-sec').value = state.ramp.seconds;
-  $('#ramp-target-val').textContent = `${state.ramp.target} BPM`;
+  $('#ramp-target-val').textContent = state.ramp.delta != null ? `${rampTarget} BPM（開始 +${state.ramp.delta}）` : `${rampTarget} BPM`;
   const s = state.ramp.seconds;
   $('#ramp-sec-val').textContent = s >= 60 ? `${Math.floor(s / 60)} 分${s % 60 ? ` ${s % 60} 秒` : ''}` : `${s} 秒`;
   $('#sleep').value = String(state.sleepMin);
@@ -693,7 +697,12 @@ $('#ramp-on').addEventListener('change', (e) => {
   if (seq.playing) seq.startTime = engine.now; // 今から加速を始める
   save();
 });
-$('#ramp-target').addEventListener('input', (e) => { state.ramp.target = +e.target.value; syncUI(); save(); });
+$('#ramp-target').addEventListener('input', (e) => {
+  // 開始 BPM との差で動いている（般若心経）ときは、その差を変える
+  if (state.ramp.delta != null) state.ramp.delta = +e.target.value - state.bpm;
+  else state.ramp.target = +e.target.value;
+  syncUI(); save();
+});
 $('#ramp-sec').addEventListener('input', (e) => { state.ramp.seconds = +e.target.value; syncUI(); save(); });
 $('#sleep').addEventListener('change', (e) => { state.sleepMin = +e.target.value; if (seq.playing) seq.armSleep(); save(); });
 

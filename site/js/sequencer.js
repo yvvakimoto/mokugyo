@@ -106,7 +106,9 @@ export class Sequencer {
     const k = Math.min(1, Math.max(0, (time - this.startTime) / Math.max(1, s.ramp.seconds)));
     // 読経のように、はじめゆっくり→だんだん速く（緩やかな S 字）
     const e = k * k * (3 - 2 * k);
-    return s.bpm + (s.ramp.target - s.bpm) * e;
+    // delta があれば到達テンポは「開始 BPM + delta」（BPM を変えても上げ幅は一定）
+    const target = s.ramp.delta != null ? Math.min(600, s.bpm + s.ramp.delta) : s.ramp.target;
+    return s.bpm + (target - s.bpm) * e;
   }
 
   get currentBpm() { return this.bpmAt(this.engine.now); }

@@ -13,7 +13,7 @@
 - **アイコン**: 鳴り物はゆるい顔つきのアイコンで、打つと跳ねたり揺れたりする
 - **功徳カウンター**: 一打ごとに「功徳 +1」。108 ごとに煩悩がひとつ消え（りん・梵鐘が鳴る）、1,000 を超えると後光が差す
 - **成仏ボタン**（`B`）: 8 拍かけて拍子木のロールとライザーで盛り上げ、1 拍の無音のあと全楽器で「ドーン」
-- **般若心経 RTA**（`?kata=hannya-rta`）: 木魚の一打で一字ずつ読み進み、480 BPM まで加速しながら読了タイムを計る。自己ベストを記録
+- **般若心経 RTA**（`?kata=hannya-rta`）: 木魚の一打で一字ずつ読み進み、読了タイムを計る。テンポは「開始 BPM → 開始 +38 BPM」へ 4 分かけて上がるので、速さは開始 BPM で決める（標準 112）。自己ベストを記録
 - **音程（キー）**: 楽器ごとに ±12 半音
 - **響き**: 本堂・小堂・大伽藍・山寺（山びこ）の残響
 
@@ -61,7 +61,7 @@ python -m http.server 5173 --directory site   # http://localhost:5173
 
 | 例 | 意味 |
 | --- | --- |
-| `?kata=dokyo` | 型を名前で指定（`dokyo` `hannya` `zazen` `hoyo` `yoru` `kureroku` `kaishiki` `mokugyo` `gokuraku-funk` `shichiku` `hannya-rta`、番号 `?kata=9` も可） |
+| `?kata=dokyo` | 型を名前で指定（`dokyo` `hannya-rta`（`hannya` も可） `zazen` `hoyo` `yoru` `kureroku` `kaishiki` `mokugyo` `gokuraku-funk` `shichiku`、番号 `?kata=9` も可） |
 | `?kata=hoyo&bpm=120` | テンポだけ変える |
 | `?kata=custom&bpm=90&beats=4&sub=4&swing=0.25&s=S.wmm.w.&k=S.....S.` | 自分の型。楽器はキーの小文字（`a`〜`l`）、1 文字 = 1 刻み（`.` なし `w` 弱 `m` 中 `S` 強） |
 
