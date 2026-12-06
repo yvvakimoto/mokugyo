@@ -49,7 +49,10 @@
     <section class="block" aria-labelledby="preset-h">
       <h2 id="preset-h">型</h2>
       <div id="presets" class="presets" role="radiogroup" aria-labelledby="preset-h"></div>
-      <p id="preset-desc" class="preset-desc"></p>
+      <div class="preset-foot">
+        <p id="preset-desc" class="preset-desc"></p>
+        <button id="copy-url" class="ghost small" type="button">この型の URL をコピー</button>
+      </div>
     </section>
 
     <section class="block" aria-labelledby="pads-h">
@@ -70,7 +73,7 @@
         <h3 id="pat-h">拍の型を編む</h3>
         <div class="controls">
           <label>一巡 <select id="beats"></select></label>
-          <label>刻み <select id="subdiv"><option value="1">表拍のみ</option><option value="2">裏拍も</option></select></label>
+          <label>刻み <select id="subdiv"><option value="1">4 分（拍ごと）</option><option value="2">8 分（裏拍も）</option><option value="4">16 分</option></select></label>
           <button id="clear" class="ghost" type="button">すべて消す</button>
         </div>
       </div>
@@ -87,7 +90,8 @@
       </section>
 
       <section class="card" aria-labelledby="human-h">
-        <h3 id="human-h">人の手の揺らぎ</h3>
+        <h3 id="human-h">ノリと揺らぎ</h3>
+        <label class="field">跳ね（スウィング） <span class="val" id="swing-val"></span><input id="swing" type="range" min="0" max="0.6" step="0.01"></label>
         <label class="field">間の揺らぎ <span class="val" id="ht-val"></span><input id="ht" type="range" min="0" max="30" step="1"></label>
         <label class="field">強さの揺らぎ <span class="val" id="hv-val"></span><input id="hv" type="range" min="0" max="40" step="1"></label>
       </section>

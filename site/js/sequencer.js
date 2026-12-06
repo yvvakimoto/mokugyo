@@ -1,7 +1,8 @@
 // 先読み型のスケジューラ。タイマーは Worker で回し、背景タブでも拍が乱れにくくする。
 import { INSTRUMENTS, gauss, mulberry32 } from './synth.js';
 
-export const SLOTS = 64; // 32 拍 × 裏拍（2 分割）
+export const RES = 4; // 1 拍を 16 分音符 4 つに分けて持つ
+export const SLOTS = 32 * RES; // 最大 32 拍
 export const CELL_VEL = [0, 0.42, 0.7, 1.0]; // 0:なし 1:弱 2:中 3:強
 
 const TIMER_SRC = `let id=null;onmessage=e=>{clearInterval(id);id=null;if(e.data==='start')id=setInterval(()=>postMessage(0),20)}`;
@@ -80,20 +81,24 @@ export class Sequencer {
     while (this.next < now + ahead) {
       this.scheduleSlot(this.slot, this.next);
       const spb = 60 / this.bpmAt(this.next);
-      this.next += spb / 2;
+      this.next += spb / RES;
       this.slot = (this.slot + 1) % SLOTS;
       const s = this.getState();
-      if (this.slot >= s.beats * 2) this.slot = 0;
+      if (this.slot >= s.beats * RES) this.slot = 0;
     }
   }
 
   scheduleSlot(slot, time) {
     const s = this.getState();
-    const n = s.beats * 2;
+    const n = s.beats * RES;
     if (slot >= n) return;
-    const onBeat = slot % 2 === 0;
-    if (!onBeat && s.subdiv === 1) return;
+    const stride = RES / s.subdiv; // この刻みで表示・演奏する間隔
+    if (slot % stride) return;
     const spb = 60 / this.bpmAt(time);
+    // スウィング: いちばん細かい刻みの裏を、刻み幅 × swing だけ遅らせる
+    const step = (slot / stride) | 0;
+    const swingDelay = s.subdiv > 1 && step % 2 === 1 ? (s.swing ?? 0) * (spb / s.subdiv) : 0;
+    time += swingDelay;
     for (const def of INSTRUMENTS) {
       const cell = s.pattern[def.id]?.[slot] ?? 0;
       if (!cell) continue;
@@ -102,7 +107,8 @@ export class Sequencer {
       let vel = CELL_VEL[cell] * (1 + gauss(this.rng) * hv * 0.5);
       vel = Math.min(1, Math.max(0.05, vel));
       // 揺らぎは拍の長さに比例して控えめに（速いテンポで崩れないように）
-      const jitter = Math.max(-spb * 0.12, Math.min(spb * 0.12, gauss(this.rng) * ht * 0.5));
+      const lim = (spb / s.subdiv) * 0.2;
+      const jitter = Math.max(-lim, Math.min(lim, gauss(this.rng) * ht * 0.5));
       this.engine.play(def.id, vel, time + jitter);
     }
     this.onStep?.(slot, time);

@@ -1,60 +1,64 @@
 import { INSTRUMENTS, INSTRUMENT_MAP, REVERBS } from './synth.js';
 import { Engine } from './engine.js';
-import { Sequencer, SLOTS, CELL_VEL } from './sequencer.js';
+import { Sequencer, SLOTS, RES, CELL_VEL } from './sequencer.js';
 import { ICONS } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
-const STORE = 'mokugyo-settings-v1';
+const STORE = 'mokugyo-settings-v2';
+const STORE_V1 = 'mokugyo-settings-v1';
 const CELL_LABEL = ['', '弱', '中', '強'];
 const CHAR = { '.': 0, w: 1, m: 2, S: 3 };
 
 // 型（プリセット）。文字列は 1 文字 = 1 刻み。. なし / w 弱 / m 中 / S 強
-// marks: 小節線を引く刻みの位置（裏拍込みの番号）。省略時は 4 拍ごと。
+// id: URL（?kata=id）で使う名前。marks: 小節線を引く刻みの位置（その型の刻み単位）。省略時は 4 拍ごと。
+// swing: 刻みの裏を遅らせる割合（0〜0.6）。
 const PRESETS = [
-  { name: '読経（基本）', desc: '木魚が一定の拍を刻み、一巡の頭で鏧子が鳴る。いちばん素朴な形。',
+  { id: 'dokyo', name: '読経（基本）', desc: '木魚が一定の拍を刻み、一巡の頭で鏧子が鳴る。いちばん素朴な形。',
     bpm: 84, beats: 8, subdiv: 1, p: { mokugyo: 'Smmmmmmm', keisu: 'm.......' } },
-  { name: '般若心経', desc: '一字一打の速い木魚。四分ほどかけて、だんだん速くなっていく。',
+  { id: 'hannya', name: '般若心経', desc: '一字一打の速い木魚。四分ほどかけて、だんだん速くなっていく。',
     bpm: 112, beats: 16, subdiv: 1, ramp: { on: true, target: 150, seconds: 240 },
     p: { mokugyo: 'S' + 'm'.repeat(15), keisu: 'S...............' } },
-  { name: '坐禅・瞑想', desc: '鏧子とりんだけが間をおいて響く。長い余韻のための型。',
+  { id: 'zazen', name: '坐禅・瞑想', desc: '鏧子とりんだけが間をおいて響く。長い余韻のための型。',
     bpm: 40, beats: 16, subdiv: 1, p: { keisu: 'm...............', rin: '........w.......' } },
-  { name: '法要の鳴り物', desc: '木魚に法鼓と鐃鈸、引磬が加わる、にぎやかな法要。',
+  { id: 'hoyo', name: '法要の鳴り物', desc: '木魚に法鼓と鐃鈸、引磬が加わる、にぎやかな法要。',
     bpm: 96, beats: 8, subdiv: 2,
     p: { mokugyo: 'S.m.m.m.m.m.m.m.', taiko: 'S.......m...m.w.', nyohachi: '........S.......', inkin: 'm...............' } },
-  { name: '夜のお勤め', desc: '大木魚の低い拍と、ときどき小さくりん。',
+  { id: 'yoru', name: '夜のお勤め', desc: '大木魚の低い拍と、ときどき小さくりん。',
     bpm: 66, beats: 8, subdiv: 1, p: { mokugyo_l: 'Smmmmmmm', rin: '....w...' } },
-  { name: '暮れ六つの鐘', desc: '梵鐘だけを、余韻が消えかけるころに撞く。',
+  { id: 'kureroku', name: '暮れ六つの鐘', desc: '梵鐘だけを、余韻が消えかけるころに撞く。',
     bpm: 20, beats: 8, subdiv: 1, p: { bonsho: 'S.......' } },
-  { name: '開式の拍子木', desc: '拍子木が二つ鳴って、鏧子で始まりを告げる。',
+  { id: 'kaishiki', name: '開式の拍子木', desc: '拍子木が二つ鳴って、鏧子で始まりを告げる。',
     bpm: 60, beats: 8, subdiv: 2, p: { hyoshigi: 'S...S.......m.m.', keisu: '........S.......' } },
-  { name: '木魚だけ', desc: '木魚の四拍子。作業用の BGM に。',
+  { id: 'mokugyo', name: '木魚だけ', desc: '木魚の四拍子。作業用の BGM に。',
     bpm: 100, beats: 4, subdiv: 1, p: { mokugyo: 'Smmm' } },
   // ---- 作曲例（全楽器）
-  { name: '法堂グルーヴ', tag: '作曲例', desc: '木魚の呼びかけに拍子木と鈴が応え、梵鐘と鏧子が半周ごとに交代で場を満たす四拍子の法要グルーヴ。',
-    bpm: 88, beats: 32, subdiv: 2,
+  { id: 'gokuraku-funk', alias: ['hodo-groove'], name: '極楽ファンク', tag: '作曲例',
+    desc: '法鼓がキック、拍子木がスネア、木魚が十六分のゴーストを刻む。本堂がフロアになる、跳ねた寺院ファンク。',
+    bpm: 104, beats: 32, subdiv: 4, swing: 0.25, marks: [0, 16, 32, 48, 64, 80, 96, 112],
     p: {
-      bonsho:    'w...............................................................',
-      keisu:     '................................S...............w...............',
-      rin:       '........m.................w.............m.......................',
-      inkin:     '....w...............w.w.............m...............m..w........',
-      nyohachi:  '........................m...............................w.......',
-      taiko:     '..............w.m...........m.mmS.............w.m...m...m...m.mS',
-      hyoshigi:  '............m.w.............m.wm............m.w...w...w...m.m.wS',
-      mokugyo_l: 'm..m..m.m..m....m..m..m.m...m...S..m..m.m..m....m..m..m.m...m.m.',
-      mokugyo:   'm.mwm.mwm.mwm.w.m.mwm.mwm.w.wwmmm.mwm.mwm.mwm.w.mwmwmwmwm.w.wwmm',
+      bonsho:    'w...............................................................................................................................',
+      keisu:     '................................................................S...............................m...............................',
+      rin:       '..............................m.........................m.....................................w.....m...........................',
+      inkin:     '..................................w...w...w...w...w...w...........w...w...m...w...w...w...m...w...........w.....................',
+      nyohachi:  '................................w...............................m...............................................................',
+      taiko:     'S..m..m...m.....S..m..m...m..m.mS..m..m...m.....S..m..m.........S..m..m...m.....S..m..m...m..m.mS...............m.....m...m.wmmS',
+      hyoshigi:  '....S..w....S.......S..w.w..S.ww....S..w....S.......S...w.wwm.mS....S..w....S.......S..w.w..S.ww............m.......m...m...S.mS',
+      mokugyo_l: 'm.....m..m....m.m..m.....m..m...m.....m..m....m.m..m............S.....m..m....m.m..m.....m..m...m.....w...m.....m...m...m.m.m.mm',
+      mokugyo:   'm.wm.wmwm.wm.wmwm.wm.wmwm.wm.wmwm.wm.wmwm.wm.wmwm.wm.wmww.w.w.w.mwwmwwmwmwwmwwmwmwwmwwmwmwwmwwmwm..w..w.m..w..w.m.wmw.wmmwwmmwmm',
     } },
-  { name: '七九のお勤め', tag: '変拍子', desc: '七拍子（2+2+3）と九拍子（2+2+2+3）を交互に唱える、つまずきそうでつまずかない変拍子の読経。',
-    bpm: 96, beats: 32, subdiv: 2, marks: [0, 7, 16, 23, 32, 39, 48, 55],
+  { id: 'shichiku', name: '七九のお勤め・突破', tag: '変拍子',
+    desc: '七拍子（2+2+3）と九拍子（2+2+2+3）の読経が十六分のゴーストをまとい、加速しながら最後の九拍子で突き抜ける。',
+    bpm: 104, beats: 32, subdiv: 4, marks: [0, 14, 32, 46, 64, 78, 96, 110], ramp: { on: true, target: 126, seconds: 240 },
     p: {
-      bonsho:    'w...............................................................',
-      keisu:     '................................S...............................',
-      rin:       '................m...............................m...............',
-      inkin:     '...........w......w........................w......w.............',
-      nyohachi:  '.......................w...............................m........',
-      taiko:     '.......m...............m......m........m...............S.....m.m',
-      hyoshigi:  '....m........m......m........m.w....m........m......m.w......mwm',
-      mokugyo_l: 'S.m.m..S.m.m.m..S.m.m..S.m.m.m..S.m.m..S.m.m.m..S.m.m..S.m.m.m..',
-      mokugyo:   '.w.w.ww.w.w.w.ww.w.w.ww.w.w.w.wwmwmwmwwmwmwmwmwwmwmwmwwmwmwmwmww',
+      bonsho:    'w...............................................................................................................................',
+      keisu:     '................................................................S...............................................................',
+      rin:       '................................m.................................................w.............m...............................',
+      inkin:     '......................w.....................w.......................w.......w.........w.......w.....w.......w.........w.........',
+      nyohachi:  '..............................................w...............................w...............................S.................',
+      taiko:     '..............m...............................m.............m.........m.......m.....m.......m...m.....m.......S.....m...m.m.m.mS',
+      hyoshigi:  '........m.................m.............m...w.............m..w.w........S.................S..w..........S..w.w............S.wmwS',
+      mokugyo_l: 'S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....',
+      mokugyo:   '..w...w...w.w...w...w...w...w.w...ww..ww..w.ww..ww..ww..ww..w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwm.w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwmwmwmm',
     } },
 ];
 
@@ -66,7 +70,7 @@ function patternFromPreset(pr) {
   const pat = emptyPattern();
   for (const [id, str] of Object.entries(pr.p)) {
     [...str].forEach((ch, i) => {
-      const slot = pr.subdiv === 1 ? i * 2 : i;
+      const slot = i * (RES / pr.subdiv);
       if (slot < SLOTS) pat[id][slot] = CHAR[ch] ?? 0;
     });
   }
@@ -74,7 +78,7 @@ function patternFromPreset(pr) {
 }
 
 const defaults = () => ({
-  bpm: 84, beats: 8, subdiv: 1, preset: 0, marks: null,
+  bpm: 84, beats: 8, subdiv: 1, swing: 0, preset: 0, marks: null,
   pattern: patternFromPreset(PRESETS[0]),
   humanize: { time: 8, vel: 14 },
   ramp: { on: false, target: 120, seconds: 180 },
@@ -86,8 +90,18 @@ const defaults = () => ({
 function load() {
   const d = defaults();
   try {
-    const s = JSON.parse(localStorage.getItem(STORE) || 'null');
-    if (!s) return d;
+    let s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!s) {
+      // 旧形式（裏拍単位・64 刻み）からの移行
+      s = JSON.parse(localStorage.getItem(STORE_V1) || 'null');
+      if (!s) return d;
+      for (const id of Object.keys(s.pattern ?? {})) {
+        const old = s.pattern[id];
+        s.pattern[id] = new Array(SLOTS).fill(0);
+        old.forEach((v, j) => { if (j * 2 < SLOTS) s.pattern[id][j * 2] = v; });
+      }
+      if (s.marks) s.marks = s.marks.map((m) => m * 2);
+    }
     const out = { ...d, ...s, humanize: { ...d.humanize, ...s.humanize }, ramp: { ...d.ramp, ...s.ramp }, inst: { ...d.inst } };
     for (const id of Object.keys(d.inst)) out.inst[id] = { ...d.inst[id], ...(s.inst?.[id] ?? {}) };
     out.pattern = emptyPattern();
@@ -103,7 +117,68 @@ const state = load();
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => localStorage.setItem(STORE, JSON.stringify(state)), 200);
+  saveTimer = setTimeout(() => {
+    localStorage.setItem(STORE, JSON.stringify(state));
+    history.replaceState(null, '', shareURL());
+  }, 200);
+}
+
+// ---------------------------------------------------------------- URL で型を指定
+// ?kata=hodo-groove           … 型を名前で（番号 ?kata=9 でも可）
+// ?kata=hodo-groove&bpm=120   … テンポだけ変える
+// ?kata=custom&bpm=90&beats=8&sub=2&swing=0.2&s=S.m.m.m.&f=m        … 自分の型
+//    楽器はキーの小文字（a 大木魚, s 木魚, d 拍子木, f 鏧子, g りん, h 引磬, j 鐃鈸, k 法鼓, l 梵鐘）
+//    1 文字 = 1 刻み（. なし / w 弱 / m 中 / S 強）。末尾の . は省略できる
+function shareURL() {
+  const q = new URLSearchParams();
+  const pr = PRESETS[state.preset];
+  if (pr) {
+    q.set('kata', pr.id);
+    if (state.bpm !== pr.bpm) q.set('bpm', state.bpm);
+  } else {
+    q.set('kata', 'custom');
+    q.set('bpm', state.bpm);
+    q.set('beats', state.beats);
+    q.set('sub', state.subdiv);
+    if (state.swing) q.set('swing', state.swing);
+    const stride = RES / state.subdiv;
+    for (const d of INSTRUMENTS) {
+      let str = '';
+      for (let i = 0; i < state.beats * state.subdiv; i++) str += '.wmS'[state.pattern[d.id][i * stride]];
+      str = str.replace(/\.+$/, '');
+      if (str) q.set(d.key.toLowerCase(), str);
+    }
+    if (state.marks) q.set('marks', state.marks.map((m) => m / stride).join('.'));
+  }
+  return `${location.pathname}?${q.toString().replace(/%2E/g, '.')}`;
+}
+
+function applyURL() {
+  const q = new URLSearchParams(location.search);
+  const kata = q.get('kata');
+  if (!kata) return false;
+  const clampInt = (v, a, b, dflt) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(b, Math.max(a, n)) : dflt; };
+  let idx = PRESETS.findIndex((p) => p.id === kata || p.alias?.includes(kata));
+  if (idx < 0 && /^\d+$/.test(kata)) idx = +kata - 1;
+  if (PRESETS[idx]) {
+    applyPresetState(idx);
+  } else if (kata === 'custom') {
+    state.preset = -1;
+    state.beats = clampInt(q.get('beats'), 1, 32, 8);
+    state.subdiv = [1, 2, 4].includes(+q.get('sub')) ? +q.get('sub') : 1;
+    state.swing = Math.min(0.6, Math.max(0, parseFloat(q.get('swing')) || 0));
+    state.ramp = { ...state.ramp, on: false };
+    const stride = RES / state.subdiv;
+    state.pattern = emptyPattern();
+    for (const d of INSTRUMENTS) {
+      const str = q.get(d.key.toLowerCase()) ?? '';
+      [...str].slice(0, state.beats * state.subdiv).forEach((ch, i) => { state.pattern[d.id][i * stride] = CHAR[ch] ?? 0; });
+    }
+    const m = q.get('marks');
+    state.marks = m ? m.split('.').map(Number).filter(Number.isFinite).map((x) => x * stride) : null;
+  } else return false;
+  if (q.has('bpm')) state.bpm = clampInt(q.get('bpm'), 20, 240, state.bpm);
+  return true;
 }
 
 const engine = new Engine();
@@ -165,19 +240,21 @@ let cellEls = []; // [slot] => [elements]
 function buildGrid() {
   const grid = $('#grid');
   grid.innerHTML = '';
-  const cols = state.subdiv === 2 ? state.beats * 2 : state.beats;
+  const cols = state.beats * state.subdiv;
+  const stride = RES / state.subdiv;
   grid.style.setProperty('--cols', cols);
+  grid.dataset.subdiv = state.subdiv;
   cellEls = Array.from({ length: SLOTS }, () => []);
-  const marks = new Set(state.marks ?? Array.from({ length: SLOTS / 8 }, (_, i) => i * 8));
+  const marks = new Set(state.marks ?? Array.from({ length: SLOTS / (RES * 4) }, (_, i) => i * RES * 4));
 
   const corner = document.createElement('div');
   corner.className = 'g-corner';
   grid.appendChild(corner);
   for (let c = 0; c < cols; c++) {
-    const slot = state.subdiv === 2 ? c : c * 2;
+    const slot = c * stride;
     const h = document.createElement('div');
-    h.className = 'g-head' + (slot % 2 ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
-    h.textContent = slot % 2 ? '・' : String(slot / 2 + 1);
+    h.className = 'g-head' + (slot % RES ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
+    h.textContent = slot % RES ? '・' : String(slot / RES + 1);
     grid.appendChild(h);
     cellEls[slot].push(h);
   }
@@ -187,15 +264,15 @@ function buildGrid() {
     lab.innerHTML = `${d.name}<kbd>${d.key}</kbd>`;
     grid.appendChild(lab);
     for (let c = 0; c < cols; c++) {
-      const slot = state.subdiv === 2 ? c : c * 2;
+      const slot = c * stride;
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = 'g-cell' + (slot % 2 ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
+      cell.className = 'g-cell' + (slot % RES ? ' off' : '') + (marks.has(slot) ? ' bar' : '');
       const set = (v) => {
         state.pattern[d.id][slot] = v;
         cell.dataset.v = v;
         cell.textContent = CELL_LABEL[v];
-        cell.setAttribute('aria-label', `${d.name} ${slot % 2 ? '裏' : ''}${Math.floor(slot / 2) + 1}拍 ${CELL_LABEL[v] || 'なし'}`);
+        cell.setAttribute('aria-label', `${d.name} ${Math.floor(slot / RES) + 1}拍${slot % RES ? `の${(slot % RES) / stride + 1}つ目` : ''} ${CELL_LABEL[v] || 'なし'}`);
         save();
       };
       set(state.pattern[d.id][slot]);
@@ -258,18 +335,23 @@ function fillSelects() {
 }
 
 function applyPreset(i) {
+  if (!PRESETS[i]) return;
+  applyPresetState(i);
+  save();
+  syncUI();
+  buildGrid();
+}
+
+function applyPresetState(i) {
   const pr = PRESETS[i];
-  if (!pr) return;
   state.preset = i;
   state.bpm = pr.bpm;
   state.beats = pr.beats;
   state.subdiv = pr.subdiv;
+  state.swing = pr.swing ?? 0;
   state.pattern = patternFromPreset(pr);
-  state.marks = pr.marks ?? null;
+  state.marks = pr.marks ? pr.marks.map((m) => m * (RES / pr.subdiv)) : null;
   state.ramp = pr.ramp ? { ...pr.ramp } : { ...state.ramp, on: false };
-  save();
-  syncUI();
-  buildGrid();
 }
 
 // ---------------------------------------------------------------- 楽器ごとの設定
@@ -418,6 +500,8 @@ function syncUI() {
   $('#master').value = state.master;
   $('#ht').value = state.humanize.time;
   $('#hv').value = state.humanize.vel;
+  $('#swing').value = state.swing;
+  $('#swing-val').textContent = state.swing ? `${Math.round(state.swing * 100)} %` : 'なし';
   $('#ht-val').textContent = `${state.humanize.time} ms`;
   $('#hv-val').textContent = `${state.humanize.vel} %`;
   $('#ramp-on').checked = state.ramp.on;
@@ -429,6 +513,7 @@ function syncUI() {
   $('#sleep').value = String(state.sleepMin);
 }
 
+if (applyURL()) save();
 fillSelects();
 buildPresets();
 buildInstSettings();
@@ -449,6 +534,13 @@ $('#clear').addEventListener('click', () => { state.pattern = emptyPattern(); ma
 $('#reverb').addEventListener('change', (e) => { state.reverb = e.target.value; engine.setReverb(state.reverb); save(); });
 $('#wet').addEventListener('input', (e) => { state.wet = +e.target.value; engine.setWet(state.wet); save(); });
 $('#master').addEventListener('input', (e) => { state.master = +e.target.value; engine.setMaster(state.master); save(); });
+$('#swing').addEventListener('input', (e) => { state.swing = +e.target.value; markCustom(); syncUI(); save(); });
+$('#copy-url').addEventListener('click', async () => {
+  const url = new URL(shareURL(), location.href).href;
+  try { await navigator.clipboard.writeText(url); $('#copy-url').textContent = 'コピーしました'; }
+  catch { prompt('この URL をコピーしてください', url); }
+  setTimeout(() => { $('#copy-url').textContent = 'この型の URL をコピー'; }, 1600);
+});
 $('#ht').addEventListener('input', (e) => { state.humanize.time = +e.target.value; syncUI(); save(); });
 $('#hv').addEventListener('input', (e) => { state.humanize.vel = +e.target.value; syncUI(); save(); });
 $('#ramp-on').addEventListener('change', (e) => {
