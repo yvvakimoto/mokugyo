@@ -4,6 +4,7 @@ import { Sequencer, SLOTS, RES, CELL_VEL } from './sequencer.js';
 import { ICONS } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
+const BPM_MAX = 600;
 const STORE = 'mokugyo-settings-v2';
 const STORE_V1 = 'mokugyo-settings-v1';
 const CELL_LABEL = ['', '弱', '中', '強'];
@@ -60,6 +61,11 @@ const PRESETS = [
       mokugyo_l: 'S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....S...m...m.....S...m...m...m.....',
       mokugyo:   '..w...w...w.w...w...w...w...w.w...ww..ww..w.ww..ww..ww..ww..w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwm.w.wwm.wwm.wwm.w.wwm.wwm.wwm.wwmwmwmm',
     } },
+  // ---- 遊び
+  { id: 'hannya-rta', name: '般若心経 RTA', tag: '遊び', rta: true,
+    desc: '木魚の一打で一字。だんだん 480 BPM まで速くなり、読み切るまでのタイムを計る。',
+    bpm: 100, beats: 4, subdiv: 1, ramp: { on: true, target: 480, seconds: 60 },
+    p: { mokugyo: 'Smmm', mokugyo_l: 'm...' } },
 ];
 
 function emptyPattern() {
@@ -177,7 +183,7 @@ function applyURL() {
     const m = q.get('marks');
     state.marks = m ? m.split('.').map(Number).filter(Number.isFinite).map((x) => x * stride) : null;
   } else return false;
-  if (q.has('bpm')) state.bpm = clampInt(q.get('bpm'), 20, 240, state.bpm);
+  if (q.has('bpm')) state.bpm = clampInt(q.get('bpm'), 20, BPM_MAX, state.bpm);
   return true;
 }
 
@@ -305,7 +311,7 @@ function buildPresets() {
     b.className = 'chip' + (pr.tag ? ' special' : '');
     b.setAttribute('role', 'radio');
     b.dataset.i = i;
-    b.innerHTML = `<kbd>${(i + 1) % 10}</kbd>${pr.name}${pr.tag ? `<small>${pr.tag}</small>` : ''}`;
+    b.innerHTML = `${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${pr.name}${pr.tag ? `<small>${pr.tag}</small>` : ''}`;
     b.addEventListener('click', () => applyPreset(i));
     wrap.appendChild(b);
   });
@@ -325,6 +331,7 @@ function renderPresetState() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
+  renderRta();
   const pr = PRESETS[state.preset];
   $('#preset-desc').textContent = pr ? pr.desc : '詳細設定で編んだ自分の型です。';
 }
@@ -395,7 +402,7 @@ function buildInstSettings() {
 
 // ---------------------------------------------------------------- テンポ・再生
 function setBpm(v, { fromInput = false } = {}) {
-  v = Math.round(Math.min(240, Math.max(20, Number(v) || state.bpm)));
+  v = Math.round(Math.min(BPM_MAX, Math.max(20, Number(v) || state.bpm)));
   state.bpm = v;
   if (!fromInput) $('#bpm').value = v;
   $('#bpm-range').value = v;
@@ -419,6 +426,7 @@ function tap() {
 async function togglePlay() {
   if (seq.playing) seq.stop();
   else {
+    rtaReset();
     await seq.start();
     updatePlayButton();
   }
@@ -448,6 +456,8 @@ function frame() {
       const ev = visQueue.shift();
       if (ev.kind === 'hit') {
         const pad = padEls[ev.id];
+        addKudoku(1, pad);
+        if (ev.id === 'mokugyo') rtaAdvance();
         if (pad) {
           const icon = pad.firstElementChild;
           icon.classList.remove('hit');
@@ -464,6 +474,15 @@ function frame() {
           [{ transform: `scale(${1 + (big ? 0.05 : 0.025) * ev.vel})`, opacity: 1 }, { transform: 'scale(1)', opacity: 0.85 }],
           { duration: big ? 900 : 260, easing: 'cubic-bezier(.2,.7,.3,1)' },
         );
+      } else if (ev.kind === 'build') {
+        document.body.classList.add('building');
+      } else if (ev.kind === 'drop') {
+        document.body.classList.remove('building');
+        const fl = $('#flash');
+        fl.classList.remove('go');
+        void fl.offsetWidth;
+        fl.classList.add('go');
+        addKudoku(100, $('#enso-wrap'));
       } else if (seq.playing) {
         clearStepMark();
         markedSlot = ev.slot;
@@ -472,6 +491,7 @@ function frame() {
     }
     visQueue.sort((a, b) => a.t - b.t);
     if (visQueue.length > 400) visQueue.splice(0, visQueue.length - 400);
+    if (rta.t0 && !rta.done) $('#rta-time').textContent = fmtTime((performance.now() - rta.t0) / 1000);
     if (seq.playing) {
       const b = seq.currentBpm;
       $('#bpm-now').textContent = state.ramp.on ? `いま ${b.toFixed(1)} BPM` : '';
@@ -487,6 +507,121 @@ function frame() {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------- 功徳カウンター
+const KUDOKU = 'mokugyo-kudoku';
+let kudoku = Number(localStorage.getItem(KUDOKU)) || 0;
+let kudokuSave;
+function renderKudoku() {
+  $('#kudoku-n').textContent = kudoku.toLocaleString('ja-JP');
+  document.body.classList.toggle('enlightened', kudoku >= 1000);
+}
+function addKudoku(n, anchor) {
+  const prev = kudoku;
+  kudoku += n;
+  renderKudoku();
+  const counter = $('#kudoku');
+  counter.animate([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 160 });
+  if (anchor && anchor.querySelectorAll('.float').length < 6) {
+    const f = document.createElement('span');
+    f.className = 'float' + (n >= 100 ? ' big' : '');
+    f.textContent = `功徳 +${n}`;
+    f.style.left = `${35 + Math.random() * 30}%`;
+    f.addEventListener('animationend', () => f.remove());
+    anchor.appendChild(f);
+  }
+  const m0 = Math.floor(prev / 108), m1 = Math.floor(kudoku / 108);
+  if (m1 > m0 && m1 <= 108) {
+    // 108 ごとに煩悩がひとつ消える。最初と 10 個ごとには梵鐘、それ以外はりん
+    if (m1 === 1 || m1 % 10 === 0) engine.play('bonsho', 0.45, engine.now + 0.25);
+    else engine.play('rin', 0.35, engine.now + 0.1);
+    toast(m1 === 108 ? '煩悩 108 個、すべて消えた。解脱。' : `煩悩がひとつ消えた（${m1} / 108）`);
+  }
+  if (prev < 1000 && kudoku >= 1000) toast('功徳 1,000。後光が差してきた。');
+  clearTimeout(kudokuSave);
+  kudokuSave = setTimeout(() => localStorage.setItem(KUDOKU, String(kudoku)), 500);
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+renderKudoku();
+
+// ---------------------------------------------------------------- 成仏（ビルドアップ → ドロップ）
+async function jobutsu() {
+  const r = await seq.drop();
+  if (!r) return;
+  visQueue.push({ kind: 'build', t: r.start }, { kind: 'drop', t: r.drop });
+}
+$('#jobutsu').addEventListener('click', jobutsu);
+
+// ---------------------------------------------------------------- 般若心経 RTA
+const SUTRA = '摩訶般若波羅蜜多心経 観自在菩薩 行深般若波羅蜜多時 照見五蘊皆空 度一切苦厄 舎利子 色不異空 空不異色 色即是空 空即是色 受想行識 亦復如是 舎利子 是諸法空相 不生不滅 不垢不浄 不増不減 是故空中 無色 無受想行識 無眼耳鼻舌身意 無色声香味触法 無眼界 乃至無意識界 無無明 亦無無明尽 乃至無老死 亦無老死尽 無苦集滅道 無智亦無得 以無所得故 菩提薩埵 依般若波羅蜜多故 心無罣礙 無罣礙故 無有恐怖 遠離一切顛倒夢想 究竟涅槃 三世諸仏 依般若波羅蜜多故 得阿耨多羅三藐三菩提 故知般若波羅蜜多 是大神呪 是大明呪 是無上呪 是無等等呪 能除一切苦 真実不虚 故説般若波羅蜜多呪 即説呪曰 羯諦羯諦 波羅羯諦 波羅僧羯諦 菩提薩婆訶 般若心経';
+const RTA_BEST = 'mokugyo-rta-best';
+const rta = { idx: 0, t0: null, done: false, chars: [], maxBpm: 0 };
+const fmtTime = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
+function buildSutra() {
+  const wrap = $('#sutra-text');
+  wrap.innerHTML = '';
+  rta.chars = [];
+  for (const ch of SUTRA) {
+    const sp = document.createElement('span');
+    if (ch === ' ') sp.className = 'gap';
+    else { sp.textContent = ch; rta.chars.push(sp); }
+    wrap.appendChild(sp);
+  }
+}
+function rtaActive() { return !!PRESETS[state.preset]?.rta; }
+function rtaReset() {
+  rta.idx = 0; rta.t0 = null; rta.done = false; rta.maxBpm = 0;
+  for (const c of rta.chars) c.className = '';
+  $('#rta-time').textContent = fmtTime(0);
+  $('#rta-count').textContent = `0 / ${rta.chars.length}`;
+  $('#sutra-text').scrollTop = 0;
+  const best = Number(localStorage.getItem(RTA_BEST));
+  $('#rta-best').textContent = best ? fmtTime(best) : '—';
+}
+function rtaAdvance() {
+  if (!rtaActive() || !seq.playing || rta.done) return;
+  if (rta.t0 === null) rta.t0 = performance.now();
+  rta.maxBpm = Math.max(rta.maxBpm, seq.currentBpm);
+  const cur = rta.chars[rta.idx];
+  rta.chars[rta.idx - 1]?.classList.replace('now', 'read');
+  cur.classList.add('now');
+  const box = $('#sutra-text');
+  if (cur.offsetTop - box.scrollTop > box.clientHeight * 0.6) box.scrollTop = cur.offsetTop - box.clientHeight * 0.35;
+  rta.idx++;
+  $('#rta-count').textContent = `${rta.idx} / ${rta.chars.length}`;
+  if (rta.idx >= rta.chars.length) rtaFinish();
+}
+function rtaFinish() {
+  rta.done = true;
+  const sec = (performance.now() - rta.t0) / 1000;
+  seq.stop();
+  engine.play('keisu', 1, engine.now + 0.25);
+  engine.play('rin', 0.9, engine.now + 0.9);
+  rta.chars[rta.chars.length - 1].classList.replace('now', 'read');
+  $('#rta-time').textContent = fmtTime(sec);
+  const best = Number(localStorage.getItem(RTA_BEST));
+  const isBest = !best || sec < best;
+  if (isBest) localStorage.setItem(RTA_BEST, String(sec));
+  $('#rta-best').textContent = fmtTime(isBest ? sec : best);
+  $('#rta-result').textContent = `読了 ${fmtTime(sec)}（最高 ${Math.round(rta.maxBpm)} BPM）${isBest ? ' — 自己ベスト更新！' : ''}`;
+  addKudoku(rta.chars.length, $('#sutra'));
+}
+function renderRta() {
+  const on = rtaActive();
+  $('#sutra').hidden = !on;
+  if (on && !seq.playing) {
+    rtaReset();
+    $('#rta-result').textContent = '開始を押すと、木魚の一打ごとに一字ずつ読み進みます。';
+  }
+}
+buildSutra();
 
 // ---------------------------------------------------------------- UI の同期とイベント
 function syncUI() {
@@ -587,6 +722,8 @@ window.addEventListener('keydown', async (e) => {
       e.preventDefault(); togglePlay(); break;
     case 'p': case 'P':
       togglePlay(); break;
+    case 'b': case 'B':
+      jobutsu(); break;
     case 't': case 'T':
       tap(); break;
     case 'Escape':

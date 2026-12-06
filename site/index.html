@@ -11,16 +11,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/icons-extra.css">
 </head>
 <body>
   <header class="site-header">
+    <div id="kudoku" class="kudoku" title="これまでに打った数。108 ごとに煩悩がひとつ消えます">功徳 <b id="kudoku-n">0</b></div>
     <h1>木魚<span class="en">mokugyo</span></h1>
     <button id="open-settings" class="ghost settings-btn" type="button" aria-haspopup="dialog">詳細設定</button>
   </header>
 
   <main>
     <section class="hero" aria-label="再生">
-      <div class="enso-wrap">
+      <div class="enso-wrap" id="enso-wrap">
+        <div class="halo" aria-hidden="true"></div>
         <svg id="enso" class="enso" viewBox="0 0 200 200" aria-hidden="true"><path id="enso-path"></path></svg>
         <button id="play" class="play" type="button" aria-pressed="false">
           <span class="play-label">開始</span>
@@ -32,18 +35,32 @@
         <div class="bpm-readout">
           <button id="bpm-down" class="ghost round" type="button" aria-label="テンポを下げる">−</button>
           <label class="bpm-num">
-            <input id="bpm" type="number" min="20" max="240" step="1" value="84" inputmode="numeric" aria-label="BPM">
+            <input id="bpm" type="number" min="20" max="600" step="1" value="84" inputmode="numeric" aria-label="BPM">
             <span>BPM</span>
           </label>
           <button id="bpm-up" class="ghost round" type="button" aria-label="テンポを上げる">＋</button>
         </div>
-        <input id="bpm-range" type="range" min="20" max="240" step="1" value="84" aria-label="BPM スライダー">
+        <input id="bpm-range" type="range" min="20" max="600" step="1" value="84" aria-label="BPM スライダー">
         <div class="tempo-row">
           <button id="tap" class="ghost" type="button">タップ <kbd>T</kbd></button>
           <span id="bpm-now" class="bpm-now" aria-live="off"></span>
           <button id="silence" class="ghost" type="button">余韻を止める <kbd>Esc</kbd></button>
+          <button id="jobutsu" class="jobutsu" type="button" title="8 拍かけて盛り上げ、全楽器でドーン">成仏 <kbd>B</kbd></button>
         </div>
       </div>
+    </section>
+
+    <section id="sutra" class="sutra" aria-labelledby="sutra-h" hidden>
+      <div class="sutra-head">
+        <h2 id="sutra-h">般若心経 RTA</h2>
+        <dl class="sutra-stats">
+          <div><dt>時間</dt><dd id="rta-time">0:00.00</dd></div>
+          <div><dt>読んだ字</dt><dd id="rta-count">0</dd></div>
+          <div><dt>自己ベスト</dt><dd id="rta-best">—</dd></div>
+        </dl>
+      </div>
+      <div id="sutra-text" class="sutra-text" lang="ja"></div>
+      <p id="rta-result" class="rta-result" aria-live="polite">開始を押すと、木魚の一打ごとに一字ずつ読み進みます。</p>
     </section>
 
     <section class="block" aria-labelledby="preset-h">
@@ -61,6 +78,9 @@
       <p class="hint">クリックかキーで打つ。<kbd>Shift</kbd> で強く、アイコンの上のほうを押すほど強く鳴ります。</p>
     </section>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="flash" class="flash" aria-hidden="true">成仏</div>
 
   <dialog id="settings" class="settings" aria-labelledby="settings-h">
     <div class="settings-head">
@@ -99,7 +119,7 @@
       <section class="card" aria-labelledby="ramp-h">
         <h3 id="ramp-h">緩急</h3>
         <label class="check"><input id="ramp-on" type="checkbox"> だんだん速く（読経のように）</label>
-        <label class="field">到達テンポ <span class="val" id="ramp-target-val"></span><input id="ramp-target" type="range" min="20" max="240" step="1"></label>
+        <label class="field">到達テンポ <span class="val" id="ramp-target-val"></span><input id="ramp-target" type="range" min="20" max="600" step="1"></label>
         <label class="field">かける時間 <span class="val" id="ramp-sec-val"></span><input id="ramp-sec" type="range" min="10" max="900" step="10"></label>
       </section>
 
@@ -125,11 +145,13 @@
       <h3 id="keys-h">キー操作</h3>
       <dl>
         <div><dt><kbd>A</kbd>〜<kbd>L</kbd></dt><dd>各楽器を打つ（<kbd>Shift</kbd> で強打）</dd></div>
+        <div><dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>N</kbd></dt><dd>法螺貝・数珠・錫杖・おーん・喝！</dd></div>
         <div><dt><kbd>Space</kbd></dt><dd>木魚</dd></div>
         <div><dt><kbd>Enter</kbd> / <kbd>P</kbd></dt><dd>開始・停止</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>テンポ ±1（<kbd>Shift</kbd> で ±10）</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>タップでテンポ指定</dd></div>
         <div><dt><kbd>1</kbd>〜<kbd>0</kbd></dt><dd>型を選ぶ</dd></div>
+        <div><dt><kbd>B</kbd></dt><dd>成仏（盛り上げてドーン）</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>余韻を止める／設定を閉じる</dd></div>
       </dl>
       <p class="hint">音はすべて録音ではなく、ブラウザの中で振動の式から合成しています。</p>

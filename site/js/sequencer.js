@@ -34,6 +34,8 @@ export class Sequencer {
     this.slot = 0;
     this.next = this.engine.now + 0.08;
     this.startTime = this.next;
+    this.resyncAt = null;
+    this.muteFrom = this.muteTo = null;
     this.sleepAt = null;
     this.fading = false;
     this.armSleep();
@@ -55,6 +57,47 @@ export class Sequencer {
     this.sleepAt = m > 0 ? performance.now() + m * 60000 : null;
     this.fading = false;
     this.engine.restoreFader();
+  }
+
+  /**
+   * 成仏: 次の拍から 8 拍かけて盛り上げ、1 拍の無音のあと全楽器で「ドーン」。
+   * 再生していなくても単独で鳴る。ドロップの時刻（AudioContext 時間）を返す。
+   */
+  async drop() {
+    await this.engine.init();
+    const e = this.engine;
+    const now = e.now;
+    if (this.dropAt && this.dropAt > now) return null; // 盛り上げ中は受け付けない
+    const spb = 60 / (this.playing ? this.currentBpm : this.getState().bpm);
+    let start;
+    if (this.playing) {
+      const toBeat = (RES - (this.slot % RES)) % RES;
+      start = this.next + (toBeat * spb) / RES;
+      while (start < now + 0.05) start += spb;
+    } else start = now + 0.08;
+    const BUILD = 8;
+    const silence = start + BUILD * spb;
+    const dropT = silence + spb;
+    this.dropAt = dropT;
+    if (this.playing) {
+      this.muteFrom = silence - 0.02;
+      this.muteTo = dropT - 0.02;
+      this.resyncAt = dropT;
+    }
+    // 拍子木のロールが 8 分 → 16 分 → 32 分と細かくなり、法鼓が四つ打ちで迫る
+    for (let b = 0; b < BUILD; b++) {
+      const div = b < 4 ? 2 : b < 6 ? 4 : 8;
+      for (let k = 0; k < div; k++) {
+        const pos = b + k / div;
+        e.play('hyoshigi', 0.22 + 0.75 * (pos / BUILD) ** 1.5, start + pos * spb);
+      }
+      e.play('taiko', 0.3 + 0.65 * (b / BUILD), start + b * spb);
+      if (b >= 6) e.play('inkin', 0.4 + 0.3 * (b - 6), start + b * spb);
+    }
+    e.play('keisu', 0.45, start);
+    e.buildUp(start, silence, dropT);
+    for (const [id, v] of [['taiko', 1], ['nyohachi', 1], ['bonsho', 0.95], ['keisu', 1], ['mokugyo_l', 1], ['rin', 0.9]]) e.play(id, v, dropT);
+    return { start, silence, drop: dropT };
   }
 
   bpmAt(time) {
@@ -79,6 +122,12 @@ export class Sequencer {
     const now = this.engine.now;
     if (this.next < now - 0.2) this.next = now + 0.05; // 長く止まっていたら追いつかせない
     while (this.next < now + ahead) {
+      // 成仏のドロップで型を頭から始め直す
+      if (this.resyncAt && this.next >= this.resyncAt - 0.03) {
+        this.next = this.resyncAt;
+        this.slot = 0;
+        this.resyncAt = null;
+      }
       this.scheduleSlot(this.slot, this.next);
       const spb = 60 / this.bpmAt(this.next);
       this.next += spb / RES;
@@ -99,6 +148,7 @@ export class Sequencer {
     const step = (slot / stride) | 0;
     const swingDelay = s.subdiv > 1 && step % 2 === 1 ? (s.swing ?? 0) * (spb / s.subdiv) : 0;
     time += swingDelay;
+    if (this.muteFrom && time >= this.muteFrom && time < this.muteTo) { this.onStep?.(slot, time); return; }
     for (const def of INSTRUMENTS) {
       const cell = s.pattern[def.id]?.[slot] ?? 0;
       if (!cell) continue;

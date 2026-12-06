@@ -143,9 +143,9 @@ export const INSTRUMENTS = [
     pulse: 0.0, gain: 0.28, pan: -0.28,
   },
   {
-    id: 'nyohachi', name: '鐃鈸', reading: 'にょうはち', key: 'J', kind: 'cymbal', pitched: true,
+    id: 'nyohachi', name: '鐃鈸', reading: 'にょうはち', key: 'J', kind: 'buffer', render: 'cymbal', pitched: true,
     desc: '二枚を打ち合わせるシンバル。「ジャーン」',
-    gain: 0.6, pan: -0.2,
+    gain: 0.6, pan: -0.2, slow: true, // 描画が重い（1 枚 1 秒ほど）ので、他の音の後に用意する
   },
   {
     id: 'taiko', name: '法鼓', reading: 'ほうく（太鼓）', key: 'K', kind: 'modal', pitched: true,
@@ -186,6 +186,33 @@ export const INSTRUMENTS = [
       { type: 'bandpass', f: 700, q: 1.0, level: 0.08, decay: 0.02 },
     ],
     pulse: 0.1, gain: 0.3, pan: 0.0,
+  },
+  // ---- ここから下は事前に描画する音（kind: 'buffer'）。render は BUFFER_RENDERERS の名前。
+  //      variants: 変種の数 / choke: 鳴らし直すと前の音を止める（口や貝はひとつ）/ rateJitter: 毎打の再生速度のゆらぎ
+  {
+    id: 'horagai', name: '法螺貝', reading: 'ほらがい', key: 'Z', kind: 'buffer', render: 'horagai', pitched: true,
+    desc: '山伏が吹く貝のラッパ。「ブオォー」',
+    f0: 220, variants: 2, choke: true, gain: 0.4, pan: 0.1,
+  },
+  {
+    id: 'juzu', name: '数珠', reading: 'じゅず', key: 'X', kind: 'buffer', render: 'juzu', pitched: true,
+    desc: '珠を擦り合わせる「ジャッ」。細かい刻みに',
+    variants: 4, rateJitter: 0.02, gain: 0.5, pan: 0.25,
+  },
+  {
+    id: 'shakujo', name: '錫杖', reading: 'しゃくじょう', key: 'C', kind: 'buffer', render: 'shakujo', pitched: true,
+    desc: '杖を突くと頭の輪が鳴る。「シャリン」',
+    variants: 3, rateJitter: 0.008, gain: 0.6, pan: -0.15,
+  },
+  {
+    id: 'om', name: 'おーん', reading: '唱和（オーム）', key: 'V', kind: 'buffer', render: 'om', pitched: true,
+    desc: '僧侶たちの低い唱和。「おーーん」',
+    f0: 110, variants: 2, choke: true, gain: 0.48, pan: 0.0,
+  },
+  {
+    id: 'katsu', name: '喝！', reading: 'かつ', key: 'N', kind: 'buffer', render: 'katsu', pitched: true,
+    desc: '禅の一喝。「カーッ！」ではなく「カツッ！」',
+    variants: 3, choke: true, gain: 0.6, pan: 0.05,
   },
 ];
 
@@ -443,6 +470,541 @@ export function renderCymbal(sr, velocity = 0.7, seed = 1, tune = 0) {
   const g = (v ** 1.1) / peak * (0.55 + 0.45 * v ** 0.6);
   for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g; }
   return [L, R];
+}
+
+// ================================================================ 事前描画する音の共通部品（法螺貝・数珠・錫杖・声）
+const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+
+function noiseBuf(n, rng) {
+  const b = new Float32Array(n);
+  for (let i = 0; i < n; i++) b[i] = rng() * 2 - 1;
+  return b;
+}
+
+/** ゆっくりした不規則なゆらぎ（息・唇・喉の揺れ）。-1..1 程度 */
+function wander(rng, rates) {
+  const ph = rates.map(() => rng() * TAU);
+  const fr = rates.map((r) => r * (0.8 + 0.4 * rng()));
+  return (t) => {
+    let s = 0;
+    for (let i = 0; i < fr.length; i++) s += Math.sin(TAU * fr[i] * t + ph[i]);
+    return s / fr.length;
+  };
+}
+
+/** 等パワーのパン（p: -1 左 .. +1 右） */
+function panGains(p) {
+  const a = (clamp(p, -1, 1) + 1) * Math.PI * 0.25;
+  return [Math.cos(a), Math.sin(a)];
+}
+
+/** 末尾フェード → ピーク正規化 → ベロシティ（鐃鈸と同じ曲線。強打で 1.0 付近） */
+function finishBuffer(L, R, sr, v, fadeSec) {
+  const len = L.length;
+  const fade = Math.min(len, Math.round(fadeSec * sr));
+  for (let i = 0; i < fade; i++) {
+    const g = i / fade;
+    L[len - 1 - i] *= g;
+    R[len - 1 - i] *= g;
+  }
+  let peak = 1e-9;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  const g = (v ** 1.1) / peak * (0.55 + 0.45 * v ** 0.6);
+  for (let i = 0; i < len; i++) { L[i] *= g; R[i] *= g; }
+  return [L, R];
+}
+
+// ---------------------------------------------------------------- 法螺貝: 唇の振動で鳴らす円錐管（金管と同じ仕組み）
+//  - 吹き始めは唇が定まらず、下からしゃくり上げて音程に乗る（「ブ」）
+//  - 強く吹くほど唇が打ち合うように閉じ、倍音が増える（金管的な明るさの増加）
+//  - 貝殻の内部の共鳴が「オ」に近い色を付ける
+//  - 息が尽きると音量と一緒に音程も落ちる（「ォー↘」）
+export const HORAGAI_SECONDS = 3.0;
+const HORAGAI_F0 = 220; // INSTRUMENTS の f0 と同じ
+
+export function renderHoragai(sr, velocity = 0.7, seed = 1, tune = 0) {
+  const rng = mulberry32(seed * 6151 + 29);
+  const v = clamp(velocity, 0.02, 1);
+  const pitch = 2 ** (tune / 12);
+  const f0 = HORAGAI_F0 * pitch;
+  const len = Math.round(HORAGAI_SECONDS * sr);
+  const L = new Float32Array(len);
+  const R = new Float32Array(len);
+
+  const blow = 1.95 + 0.5 * v + 0.15 * rng(); // 息を吹き込んでいる時間
+  const rel = 0.32; // 息が尽きて落ちていく時間
+  const att = 0.11 - 0.05 * v;
+  const scoop = 2.2 + 1.6 * rng(); // しゃくり上げ（半音）
+  const fall = 3.2 + 2.3 * rng(); // 吹き終わりの落ち（半音）
+  const vibHz = 4.8 + 0.8 * rng();
+  const vibPh = rng() * TAU;
+  const lip = wander(rng, [0.6, 1.7, 3.1]);
+  const lipFast = wander(rng, [19, 31, 47]);
+  const breath = wander(rng, [0.9, 2.3, 4.7]);
+
+  // 貝殻の共鳴（中心周波数, 半値幅, 強さ）
+  const sk = pitch ** 0.6;
+  const shell = [[500, 140, 2.4], [1090, 200, 1.5], [2300, 380, 0.9], [3500, 600, 0.45]].map(([f, w, g]) => [f * sk, w * sk, g]);
+  const shellGain = (f) => {
+    let h = 0.55;
+    for (const [fc, w, g] of shell) { const x = (f - fc) / w; h += g / (1 + x * x); }
+    const y = f / (5200 * sk);
+    return h / (1 + y * y * y * y);
+  };
+
+  const K = clamp(Math.floor((7500 * pitch ** 0.5) / f0), 8, 40);
+  const pL = new Float64Array(K + 1);
+  const pR = new Float64Array(K + 1);
+  for (let k = 1; k <= K; k++) {
+    const w = (k <= 3 ? 0.1 : 0.45) * (rng() * 2 - 1);
+    pL[k] = 1 - w; pR[k] = 1 + w;
+  }
+
+  const envAt = (t) => {
+    const up = smooth(t / att);
+    const swell = 0.7 + 0.3 * smooth(t / (0.45 * blow));
+    const sag = 1 - 0.14 * smooth((t - 0.6 * blow) / (0.4 * blow));
+    const down = 1 - smooth((t - blow) / rel);
+    return up * swell * sag * down * down * (1 + 0.05 * breath(t));
+  };
+  const semisAt = (t) =>
+    -scoop * Math.exp(-t / 0.04)
+    + 0.45 * Math.exp(-t / 0.035) * lipFast(t) // 吹き始めの唇のばたつき
+    + 0.1 * (0.3 + 0.7 * smooth((t - 0.4) / 0.9)) * (0.6 + 0.6 * v) * Math.sin(TAU * vibHz * t + vibPh)
+    + 0.07 * lip(t)
+    - fall * smooth((t - (blow - 0.14)) / (rel + 0.14)) ** 1.4;
+
+  const B = 32;
+  const g0 = new Float64Array(K + 1);
+  const g1 = new Float64Array(K + 1);
+  const envs = new Float32Array(len); // 息の雑音用
+  const buzz = new Float32Array(len);
+  const fill = (t, g) => {
+    const e = envAt(t);
+    const f = f0 * 2 ** (semisAt(t) / 12);
+    const bright = clamp(e ** 1.3 * (0.12 + 0.88 * v), 0, 1) * (1 + 0.7 * Math.exp(-t / 0.06));
+    const fb = lerp(150, 820, Math.min(1.15, bright)) * pitch ** 0.5;
+    for (let k = 1; k <= K; k++) {
+      const fk = k * f;
+      g[k] = fk < sr * 0.45 ? e * Math.exp(-(fk - f) / fb) * shellGain(fk) : 0;
+    }
+    return [f, e];
+  };
+  let [fA, eA] = fill(0, g0);
+  let ph = 0;
+  for (let i = 0; i < len; i += B) {
+    const n = Math.min(B, len - i);
+    const [fB, eB] = fill((i + n) / sr, g1);
+    for (let j = 0; j < n; j++) {
+      const x = j / n;
+      ph += (TAU * (fA + (fB - fA) * x)) / sr;
+      if (ph > TAU) ph -= TAU;
+      const s1 = Math.sin(ph);
+      const c2 = 2 * Math.cos(ph);
+      let sp = 0, s = s1, l = 0, r = 0;
+      for (let k = 1; k <= K; k++) {
+        const g = (g0[k] + (g1[k] - g0[k]) * x) * s;
+        l += g * pL[k]; r += g * pR[k];
+        const sn = c2 * s - sp; sp = s; s = sn;
+      }
+      L[i + j] = l; R[i + j] = r;
+      envs[i + j] = eA + (eB - eA) * x;
+      buzz[i + j] = 0.6 + 0.4 * s1;
+    }
+    g0.set(g1); fA = fB; eA = eB;
+  }
+
+  // 息の雑音（管を抜ける風の音。唇の開閉で脈打つ）＋吹き始めの「フッ」
+  const nLvl = 0.1 + 0.08 * (1 - v);
+  for (const [buf, seedMul] of [[L, 1], [R, 2]]) {
+    const nz = noiseBuf(len, mulberry32(seed * 131 + seedMul));
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      nz[i] *= envs[i] ** 0.6 * buzz[i] * nLvl + 0.22 * smooth(t / 0.012) * Math.exp(-t / 0.045);
+    }
+    filterInPlace(nz, biquadCoeffs('bandpass', 1500 * sk, 0.7, sr));
+    for (let i = 0; i < len; i++) buf[i] += nz[i];
+  }
+  return finishBuffer(L, R, sr, v, 0.08);
+}
+
+// ---------------------------------------------------------------- 数珠: 手のひらで擦り合わせた珠どうしの無数の小さな衝突
+//  珠ひとつひとつを短く鳴る共振器とし、衝突（インパルス）を確率的に降らせる（シェイカーの物理モデル）
+export const JUZU_SECONDS = 0.32;
+
+export function renderJuzu(sr, velocity = 0.7, seed = 1, tune = 0) {
+  const rng = mulberry32(seed * 4447 + 71);
+  const v = clamp(velocity, 0.02, 1);
+  const pitch = 2 ** (tune / 12);
+  const len = Math.round(JUZU_SECONDS * sr);
+  const L = new Float32Array(len);
+  const R = new Float32Array(len);
+  const nyq = sr * 0.45;
+  const fc = lerp(3200, 13000, v ** 1.1); // 強く擦るほど硬く当たり、明るい
+  const tauR = 0.0025 + 0.0025 * rng(); // 擦り始めの立ち上がり
+  const tau = lerp(0.024, 0.042, v) * (0.85 + 0.3 * rng());
+  const back = 0.045 + 0.03 * rng(); // 手が戻るときの二度目の「ジャ」
+  const backLvl = 0.25 + 0.4 * rng();
+  const total = Math.round(lerp(90, 420, v) * (0.85 + 0.3 * rng()));
+
+  // 珠（小さい珠 12 個＋親珠 2 個）
+  const beads = [];
+  for (let k = 0; k < 14; k++) {
+    const big = k >= 12;
+    const f = pitch * (big ? 1250 + 500 * rng() : 2100 * (9800 / 2100) ** ((k + rng()) / 12));
+    beads.push({ f: Math.min(f, nyq), q: big ? 7 + 4 * rng() : 9 + 14 * rng(), pan: (rng() * 2 - 1) * 0.7, ex: new Float32Array(len), w: big ? 0.7 : 1 });
+  }
+  const start = Math.round(0.001 * sr);
+  const hiss = new Float32Array(len); // 擦れる音の包絡
+  for (let n = 0; n < total; n++) {
+    const second = rng() < backLvl / (1 + backLvl);
+    const t = (second ? back : 0) - tauR * Math.log(Math.max(1e-9, rng())) - tau * (second ? 0.7 : 1) * Math.log(Math.max(1e-9, rng()));
+    const i = start + Math.round(t * sr);
+    if (t > 0.22) continue;
+    const b = beads[Math.floor(rng() * beads.length)];
+    // 遅れて当たる珠ほど勢いがない
+    const a = (0.35 + 0.65 * rng()) * (rng() < 0.5 ? -1 : 1) * (second ? 0.75 : 1) * Math.exp(-(t - (second ? back : 0)) / (2.5 * tau));
+    b.ex[i] += a;
+    hiss[i] += Math.abs(a);
+  }
+  for (const b of beads) {
+    // 帯域通過フィルタのインパルス応答の大きさをそろえてから、当たりの硬さで重み付け
+    const w0 = (TAU * b.f) / sr;
+    const g = (b.q / Math.sin(w0)) * malletWeight(b.f, fc) * b.w;
+    filterInPlace(b.ex, biquadCoeffs('bandpass', b.f, b.q, sr));
+    const [gl, gr] = panGains(b.pan);
+    for (let i = 0; i < len; i++) { const y = b.ex[i] * g; L[i] += y * gl; R[i] += y * gr; }
+  }
+  // 珠が擦れる「ジャ」という雑音（衝突の密度に沿う）
+  let e = 0;
+  const k = Math.exp(-1 / (0.004 * sr));
+  for (let i = 0; i < len; i++) { e = e * k + hiss[i] * (1 - k) * 40; hiss[i] = e; }
+  const hLvl = 0.05 + 0.08 * v;
+  for (const [buf, s] of [[L, 5], [R, 6]]) {
+    const nz = noiseBuf(len, mulberry32(seed * 977 + s));
+    for (let i = 0; i < len; i++) nz[i] *= hiss[i] * hLvl;
+    filterInPlace(nz, biquadCoeffs('highpass', Math.min(nyq, lerp(4200, 6500, v) * pitch ** 0.5), 0.8, sr));
+    for (let i = 0; i < len; i++) buf[i] += nz[i];
+  }
+  return finishBuffer(L, R, sr, v, 0.03);
+}
+
+// ---------------------------------------------------------------- 錫杖: 杖を突く「トン」＋頭の輪に掛かった遊環（金属の輪）が跳ねて鳴る「シャリン」
+//  輪の曲げ振動は非調和（面内: 1, 2.83, 5.42, 8.77 …。面外はわずかに低く、対でうなる）
+//  輪は突いた衝撃で跳ね、だんだん間隔を詰めながら何度もぶつかる
+export const SHAKUJO_SECONDS = 1.2;
+const RING_MODES = [[1, 1], [2.83, 0.85], [5.42, 0.6], [8.77, 0.35]];
+const RING_OUT = [0.973, 0.987, 0.992, 0.995];
+
+export function renderShakujo(sr, velocity = 0.7, seed = 1, tune = 0) {
+  const rng = mulberry32(seed * 3301 + 53);
+  const v = clamp(velocity, 0.02, 1);
+  const pitch = 2 ** (tune / 12);
+  const len = Math.round(SHAKUJO_SECONDS * sr);
+  const L = new Float32Array(len);
+  const R = new Float32Array(len);
+  const nyq = sr * 0.45;
+  const fc = lerp(3500, 14000, v ** 1.1);
+  const t0 = 0.003;
+  const sizes = [1.0, 1.035, 0.96, 1.07, 0.84, 1.19]; // 六つの輪（少しずつ大きさが違う）
+  const chink = new Float32Array(len); // 金属どうしが当たる瞬間の雑音の包絡
+  const head = new Float32Array(len); // 輪が当たる相手（杖の頭の金具）への励振
+
+  sizes.forEach((size, j) => {
+    const f1 = (pitch * 2080 * (1 + 0.02 * gauss(rng))) / size;
+    const tau1 = (0.07 + 0.09 * rng()) * size;
+    const pan = (j % 2 ? 1 : -1) * (0.25 + 0.5 * rng());
+    const [gl, gr] = panGains(pan);
+    // 衝突の時刻表: 最初の衝撃 → 跳ねながら間隔が詰まる
+    const ex = new Float32Array(len);
+    let t = t0 + 0.014 * rng();
+    let d = lerp(0.03, 0.075, rng()) * (0.65 + 0.55 * v);
+    let a = 0.55 + 0.45 * rng();
+    const maxHits = Math.round(lerp(2.6, 7, v) + rng());
+    for (let n = 0; n < maxHits && a > 0.05 && d > 0.003; n++) {
+      const i = Math.round(t * sr);
+      if (i >= len) break;
+      const s = rng() < 0.5 ? -a : a;
+      ex[i] += s;
+      head[i] += s;
+      chink[i] += a;
+      t += d * (0.85 + 0.3 * rng());
+      d *= 0.58 + 0.2 * rng();
+      a *= 0.66 + 0.26 * rng();
+    }
+    const tmp = new Float32Array(len);
+    RING_MODES.forEach(([r, amp], m) => {
+      for (const out of [1, RING_OUT[m]]) {
+        const f = f1 * r * out * (1 + 0.004 * gauss(rng));
+        if (f > nyq) continue;
+        const tauM = tau1 * r ** -0.55 * (0.8 + 0.4 * rng());
+        const q = Math.PI * f * tauM;
+        const w0 = (TAU * f) / sr;
+        const g = (q / Math.sin(w0)) * amp * malletWeight(f, fc) * (0.6 + 0.6 * rng()) * 0.5;
+        tmp.set(ex);
+        filterInPlace(tmp, biquadCoeffs('bandpass', f, q, sr));
+        const w = 0.25 * (rng() * 2 - 1);
+        for (let i = 0; i < len; i++) { const y = tmp[i] * g; L[i] += y * gl * (1 - w); R[i] += y * gr * (1 + w); }
+      }
+    });
+  });
+
+  // 杖の頭の金具（輪より大きく、短く鳴る）
+  {
+    const tmp = new Float32Array(len);
+    for (const [f, tauM, amp] of [[760, 0.05, 0.5], [1230, 0.06, 0.6], [1810, 0.045, 0.45], [2950, 0.03, 0.3]]) {
+      const ff = f * pitch * (1 + 0.01 * gauss(rng));
+      const q = Math.PI * ff * tauM;
+      const g = (q / Math.sin((TAU * ff) / sr)) * amp * malletWeight(ff, fc) * 0.3;
+      tmp.set(head);
+      filterInPlace(tmp, biquadCoeffs('bandpass', ff, q, sr));
+      for (let i = 0; i < len; i++) { L[i] += tmp[i] * g; R[i] += tmp[i] * g; }
+    }
+  }
+  // 当たる瞬間の「チッ」
+  {
+    let e = 0;
+    const k = Math.exp(-1 / (0.0012 * sr));
+    for (let i = 0; i < len; i++) { e = e * k + chink[i]; chink[i] = e; }
+    for (const [buf, s] of [[L, 3], [R, 4]]) {
+      const nz = noiseBuf(len, mulberry32(seed * 613 + s));
+      for (let i = 0; i < len; i++) nz[i] *= chink[i] * 0.28 * v ** 0.5;
+      filterInPlace(nz, biquadCoeffs('highpass', 5500, 0.7, sr));
+      for (let i = 0; i < len; i++) buf[i] += nz[i];
+    }
+  }
+  // 杖の石突きが地面を突く「トン」（木の柄の鈍い胴鳴り＋低い衝撃）
+  {
+    const g = 1.5 * (0.5 + 0.5 * v);
+    const p3 = pitch ** 0.3;
+    const i0 = Math.round(t0 * sr);
+    const thud = [[92, 0.055, 1.0, 0.5], [318, 0.022, 0.5, 0], [655, 0.013, 0.32, 0], [1120, 0.008, 0.2, 0]];
+    for (const [f, tauM, amp, glide] of thud) {
+      const n = Math.min(len - i0, Math.ceil(tauM * 8 * sr));
+      const a = amp * malletWeight(f * p3, lerp(300, 1200, v)) * g * (0.85 + 0.3 * rng());
+      let ph = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        ph += (TAU * f * p3 * (1 + glide * Math.exp(-t / 0.012))) / sr;
+        const y = Math.sin(ph) * Math.exp(-t / tauM) * Math.min(1, t / 0.0015) * a;
+        L[i0 + i] += y; R[i0 + i] += y;
+      }
+    }
+    const nz = noiseBuf(Math.round(0.08 * sr), rng);
+    for (let i = 0; i < nz.length; i++) nz[i] *= Math.exp(-i / (0.009 * sr)) * 0.5 * g * v ** 0.5;
+    filterInPlace(nz, biquadCoeffs('lowpass', 520 * p3, 0.7, sr));
+    for (let i = 0; i < nz.length; i++) { L[i0 + i] += nz[i]; R[i0 + i] += nz[i]; }
+  }
+  return finishBuffer(L, R, sr, v, 0.15);
+}
+
+// ---------------------------------------------------------------- 声: 声門の波（Rosenberg 型の流量の微分）→ 直列のフォルマント共振器（Klatt 型）
+/**
+ * out[i0..i1) に声を加算する。ctl(t, c) が 32 サンプルごとに制御値 c を更新する。
+ *  c.f0 基本周波数 / c.voice 声帯の振動の強さ / c.asp 息の雑音 / c.amp 出力の大きさ
+ *  c.oq 声門の開いている割合（小さいほど張った声）/ c.tilt 声門波の高域の落ち始め(Hz。弱い声ほど低い)
+ *  c.rough 一周期おきの乱れ（がなり声）/ c.F, c.B フォルマントの周波数と帯域幅(Hz)
+ */
+function renderVocal(out, sr, rng, i0, i1, ctl, jitter = 0.006, shimmer = 0.03) {
+  const NF = 5;
+  const c = { f0: 110, voice: 1, asp: 0, amp: 0, oq: 0.6, tilt: 3000, rough: 0, F: new Float64Array(NF), B: new Float64Array(NF) };
+  const A = new Float64Array(NF), Bc = new Float64Array(NF), Cc = new Float64Array(NF);
+  const y1 = new Float64Array(NF), y2 = new Float64Array(NF);
+  let ph = 0, jit = 1, shim = 1, odd = false, lp = 0, lp2 = 0, ampPrev = 0;
+  for (let i = i0; i < i1; i += 32) {
+    ctl((i - i0) / sr, c);
+    for (let k = 0; k < NF; k++) {
+      const r = Math.exp((-Math.PI * c.B[k]) / sr);
+      Cc[k] = -r * r;
+      Bc[k] = 2 * r * Math.cos((TAU * Math.min(c.F[k], sr * 0.45)) / sr);
+      A[k] = 1 - Bc[k] - Cc[k];
+    }
+    const dt0 = c.f0 / sr;
+    const tiltA = 1 - Math.exp((-TAU * c.tilt) / sr);
+    const oq = c.oq, tp = oq * 0.68, tn = oq - tp;
+    const end = Math.min(i1, i + 32);
+    const dAmp = (c.amp - ampPrev) / (end - i);
+    for (let n = i; n < end; n++) {
+      const dt = dt0 * jit;
+      ph += dt;
+      if (ph >= 1) {
+        ph -= 1;
+        odd = !odd;
+        jit = 1 + gauss(rng) * jitter + (odd ? 0.05 : -0.05) * c.rough;
+        shim = (1 + gauss(rng) * shimmer) * (odd ? 1 - c.rough : 1);
+      }
+      let e;
+      if (ph < tp) e = (tn / tp) * Math.sin((Math.PI * ph) / tp);
+      else if (ph < oq) e = -Math.sin((0.5 * Math.PI * (ph - tp)) / tn);
+      else e = 0;
+      // 声門が閉じる瞬間の段差を帯域制限する（polyBLEP）
+      const d = ph - oq;
+      if (d >= 0 && d < dt) { const x = 1 - d / dt; e -= 0.5 * x * x; }
+      else if (d < 0 && d > -dt) { const x = 1 + d / dt; e += 0.5 * x * x; }
+      let x = e * shim * c.voice + (rng() * 2 - 1) * c.asp * (ph < oq ? 1 : 0.35);
+      lp += tiltA * (x - lp);
+      lp2 += tiltA * (lp - lp2);
+      x = lp2;
+      for (let k = 0; k < NF; k++) {
+        const y = A[k] * x + Bc[k] * y1[k] + Cc[k] * y2[k];
+        y2[k] = y1[k]; y1[k] = y; x = y;
+      }
+      ampPrev += dAmp;
+      out[n] += x * ampPrev;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- おーん: 僧侶たちの低い唱和。母音「お」から鼻に抜ける「ん」へ
+export const OM_SECONDS = 2.7;
+const OM_F0 = 110;
+// 第3〜5フォルマントを寄せて、読経の声らしい「鳴り」（歌手のフォルマント）を作る
+const VOWEL_O = { F: [470, 790, 2500, 2950, 3500], B: [70, 80, 120, 150, 200] };
+const NASAL_N = { F: [255, 1150, 2250, 3300, 4100], B: [70, 260, 320, 400, 500] };
+
+export function renderOm(sr, velocity = 0.7, seed = 1, tune = 0) {
+  const rng = mulberry32(seed * 5231 + 11);
+  const v = clamp(velocity, 0.02, 1);
+  const pitch = 2 ** (tune / 12);
+  const len = Math.round(OM_SECONDS * sr);
+  const L = new Float32Array(len);
+  const R = new Float32Array(len);
+  // 導師（中央）＋左右の僧＋一オクターブ下の低い声
+  const monks = [
+    { st: 0, pan: 0, g: 1, tract: 1 },
+    { st: -0.1 - 0.06 * rng(), pan: -0.6, g: 0.7, tract: 0.955 },
+    { st: 0.09 + 0.07 * rng(), pan: 0.6, g: 0.7, tract: 1.05 },
+    { st: -12 + 0.05, pan: 0.15, g: 0.5, tract: 0.92 },
+  ];
+  const tmp = new Float32Array(len);
+  monks.forEach((mk, j) => {
+    const delay = j === 0 ? 0 : 0.01 + 0.05 * rng();
+    const tO = 0.95 + 0.25 * rng() + 0.1 * v; // 「お」を伸ばす長さ
+    const tMorph = 0.2 + 0.1 * rng();
+    const tEnd = 2.0 + 0.1 * rng() - delay;
+    const relT = 0.45;
+    const vibHz = 4.6 + 0.9 * rng();
+    const vibPh = rng() * TAU;
+    const drift = wander(rng, [0.5, 1.3, 2.9]);
+    const flut = wander(rng, [0.8, 2.1]);
+    const tk = mk.tract * pitch ** 0.15;
+    const base = OM_F0 * pitch * 2 ** (mk.st / 12);
+    tmp.fill(0);
+    renderVocal(tmp, sr, rng, Math.round(delay * sr), len, (t, c) => {
+      const m = smooth((t - tO) / tMorph); // 0:「お」 1:「ん」
+      const semis = -1.3 * Math.exp(-t / 0.05) + 0.09 * smooth((t - 0.4) / 0.8) * Math.sin(TAU * vibHz * t + vibPh)
+        + 0.07 * drift(t) - 0.5 * smooth((t - tEnd) / relT);
+      c.f0 = base * 2 ** (semis / 12);
+      const rel = 1 - smooth((t - tEnd) / relT);
+      c.voice = 1;
+      c.amp = smooth(t / 0.09) * (0.8 + 0.2 * smooth(t / 0.5)) * lerp(1, 1.0, m) * rel * rel * (1 + 0.04 * flut(t));
+      c.asp = 0.015 + 0.08 * Math.exp(-t / 0.05) + 0.03 * (1 - rel);
+      c.oq = lerp(0.72, 0.48, v) + 0.1 * m;
+      const tilt = lerp(700, 5200, v ** 1.4);
+      c.tilt = tilt * (Math.min(tilt, 650) / tilt) ** m;
+      const open = 0.75 + 0.25 * smooth(t / 0.07); // 口が開いていく
+      for (let k = 0; k < 5; k++) {
+        c.F[k] = lerp(VOWEL_O.F[k] * (k === 0 ? open : 1), NASAL_N.F[k], m) * tk;
+        c.B[k] = lerp(VOWEL_O.B[k], NASAL_N.B[k], m);
+      }
+    }, 0.005, 0.03);
+    const [gl, gr] = panGains(mk.pan);
+    for (let i = 0; i < len; i++) { L[i] += tmp[i] * mk.g * gl; R[i] += tmp[i] * mk.g * gr; }
+  });
+  return finishBuffer(L, R, sr, v, 0.1);
+}
+
+// ---------------------------------------------------------------- 喝！: 「カ」(/k/ の破裂＋張り上げた /a/) ＋「ツッ」(/ts/ の摩擦、母音は無声化)
+export const KATSU_SECONDS = 0.6;
+
+export function renderKatsu(sr, velocity = 0.7, seed = 1, tune = 0) {
+  const rng = mulberry32(seed * 2749 + 97);
+  const v = clamp(velocity, 0.02, 1);
+  const pitch = 2 ** (tune / 12);
+  const len = Math.round(KATSU_SECONDS * sr);
+  const L = new Float32Array(len);
+  const R = new Float32Array(len);
+  const tk = pitch ** 0.25;
+  const tV = 0.03; // 破裂から声が出るまで（有気音）
+  const dV = 0.15 + 0.05 * v + 0.02 * rng();
+  const tC = tV + dV; // 舌先で息を止める（促音）
+  const fPeak = lerp(235, 335, v) * pitch * (1 + 0.03 * gauss(rng));
+  const fallSt = 6 + 3 * rng();
+
+  // 声（叫び）
+  const voice = new Float32Array(len);
+  const iV = Math.round(0.004 * sr);
+  renderVocal(voice, sr, rng, iV, Math.min(len, Math.round((tC + 0.06) * sr)), (t, c) => {
+    const u = clamp((t - tV) / dV, 0, 1);
+    c.f0 = fPeak * (0.84 + 0.16 * smooth((t - tV) / 0.035)) * 2 ** ((-fallSt * u ** 1.6) / 12);
+    c.voice = smooth((t - tV + 0.006) / 0.014);
+    c.asp = 0.03 + 0.5 * Math.exp(-Math.max(0, t - 0.004) / 0.014);
+    c.amp = 1 - smooth((t - tC) / 0.016);
+    c.oq = 0.46 - 0.06 * v;
+    c.tilt = lerp(2400, 6500, v);
+    c.rough = (0.1 + 0.14 * v) * (0.5 + 0.5 * u);
+    const k = smooth(t / 0.05); // 軟口蓋の閉鎖から /a/ へ
+    const e = smooth((t - (tC - 0.04)) / 0.045); // /a/ から歯茎の閉鎖へ
+    c.F[0] = lerp(lerp(420, 890, k), 470, e) * tk;
+    c.F[1] = lerp(lerp(1800, 1330, k), 1680, e) * tk;
+    c.F[2] = lerp(2150, 2680, k) * tk;
+    c.F[3] = 3550 * tk;
+    c.F[4] = 4500 * tk;
+    c.B[0] = 95; c.B[1] = 105; c.B[2] = 160; c.B[3] = 220; c.B[4] = 320;
+  }, 0.02, 0.08);
+  let vp = 1e-9;
+  for (let i = 0; i < len; i++) vp = Math.max(vp, Math.abs(voice[i]));
+  for (let i = 0; i < len; i++) { const y = voice[i] / vp; L[i] += y; R[i] += y; }
+
+  // 子音の雑音（左右で別の雑音にして少し広げる）
+  const tS = tC + 0.042 + 0.012 * rng(); // /ts/ の開放
+  const dS = 0.032 + 0.016 * v;
+  const sLvl = 0.3 + 0.38 * v;
+  for (const [buf, s] of [[L, 1], [R, 2]]) {
+    const r2 = mulberry32(seed * 389 + s);
+    // /k/ の破裂: 軟口蓋の破裂は 2kHz 付近にまとまる
+    const kb = noiseBuf(Math.round(0.06 * sr), r2);
+    for (let i = 0; i < kb.length; i++) { const t = i / sr; kb[i] *= Math.min(1, t / 0.0006) * Math.exp(-t / 0.007); }
+    const kb2 = Float32Array.from(kb);
+    filterInPlace(kb, biquadCoeffs('bandpass', 1950 * tk, 2.2, sr));
+    filterInPlace(kb2, biquadCoeffs('bandpass', 3700 * tk, 2.5, sr));
+    const i0 = Math.round(0.003 * sr);
+    for (let i = 0; i < kb.length; i++) buf[i0 + i] += (kb[i] * 1.5 + kb2[i] * 0.7) * (0.6 + 0.4 * v);
+    // /ts/: 鋭い開放のあと高い摩擦音が尾を引く
+    const sb = noiseBuf(Math.round(0.2 * sr), r2);
+    for (let i = 0; i < sb.length; i++) {
+      const t = i / sr;
+      sb[i] *= (1 - Math.exp(-t / 0.0012)) * (0.6 * Math.exp(-t / 0.005) + 0.4 * Math.exp(-t / dS)) * (1 - smooth((t - 0.14) / 0.06));
+    }
+    const sb2 = Float32Array.from(sb);
+    filterInPlace(sb, biquadCoeffs('highpass', 4300 * tk, 1.1, sr));
+    filterInPlace(sb2, biquadCoeffs('bandpass', 6800 * tk, 1.6, sr));
+    const i1 = Math.round(tS * sr);
+    for (let i = 0; i < sb.length && i1 + i < len; i++) buf[i1 + i] += (sb[i] + sb2[i] * 0.8) * sLvl;
+  }
+  return finishBuffer(L, R, sr, v, 0.03);
+}
+
+// ---------------------------------------------------------------- 事前描画する音の一覧（kind: 'buffer' の楽器が render で指す）
+export const BUFFER_LAYERS = [0.4, 0.7, 1.0];
+export const BUFFER_RENDERERS = {
+  cymbal: renderCymbal,
+  horagai: renderHoragai,
+  juzu: renderJuzu,
+  shakujo: renderShakujo,
+  om: renderOm,
+  katsu: renderKatsu,
+};
+
+/** ベロシティ層 layer・変種 variant の乱数の種（鐃鈸の従来の値と同じ） */
+export const bufferSeed = (layer, variant) => variant * 31 + layer + 1;
+
+/** kind: 'buffer' の楽器を [L, R] (Float32Array) に描画する */
+export function renderBuffer(id, sr, velocity = 0.7, seed = 1, tune = 0) {
+  const def = INSTRUMENT_MAP[id];
+  const fn = def && def.kind === 'buffer' ? BUFFER_RENDERERS[def.render] : null;
+  if (!fn) throw new Error(`${id} is not a buffer instrument`);
+  return fn(sr, velocity, seed, tune);
 }
 
 // ---------------------------------------------------------------- 残響（堂内の響き）: 初期反射＋高域ほど早く減衰する後部残響

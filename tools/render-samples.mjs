@@ -1,8 +1,8 @@
-// 各楽器を WAV に書き出し、ピーク・RMS を表示する（音作りの確認用）
+// 各楽器を WAV に書き出し、ピーク・RMS・描画時間を表示する（音作りの確認用）
 // 使い方: node tools/render-samples.mjs [出力ディレクトリ]
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { INSTRUMENTS, makeVoice, renderVoice, renderCymbal } from '../site/js/synth.js';
+import { INSTRUMENTS, makeVoice, renderVoice, renderBuffer } from '../site/js/synth.js';
 
 const outDir = process.argv[2] ?? 'samples';
 mkdirSync(outDir, { recursive: true });
@@ -22,27 +22,37 @@ function wav(L, R) {
   return buf;
 }
 
-function stats(L, R, sec) {
-  let peak = 0, sum = 0;
-  const n = Math.min(L.length, Math.round(sec * sr));
+/** ピークと、先頭 300ms の RMS、最も大きい 300ms の RMS */
+function stats(L, R) {
+  let peak = 0;
   for (let i = 0; i < L.length; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
-  for (let i = 0; i < n; i++) sum += L[i] * L[i] + R[i] * R[i];
-  return { peak, rms: Math.sqrt(sum / (2 * n)) };
+  const w = Math.min(L.length, Math.round(0.3 * sr));
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += L[i] * L[i] + R[i] * R[i];
+  const head = Math.sqrt(sum / (2 * w));
+  let best = sum;
+  for (let i = w; i < L.length; i++) {
+    sum += L[i] * L[i] + R[i] * R[i] - L[i - w] * L[i - w] - R[i - w] * R[i - w];
+    best = Math.max(best, sum);
+  }
+  return { peak, head, max: Math.sqrt(best / (2 * w)) };
 }
 
+const db = (x) => (20 * Math.log10(x)).toFixed(1).padStart(5);
 for (const def of INSTRUMENTS) {
   for (const vel of [0.35, 0.72, 1.0]) {
     let L, R;
-    if (def.kind === 'cymbal') {
-      [L, R] = renderCymbal(sr, vel, 3);
+    const t0 = performance.now();
+    if (def.kind === 'buffer') {
+      [L, R] = renderBuffer(def.id, sr, vel, 3);
       L = L.map((x) => x * def.gain); R = R.map((x) => x * def.gain);
     } else {
       const spec = makeVoice(def.id, { velocity: vel, seed: 3, sampleRate: sr });
       [L, R] = renderVoice(spec, sr, Math.min(spec.duration, 12));
     }
-    const s = stats(L, R, 0.3);
-    const db = (x) => (20 * Math.log10(x)).toFixed(1);
-    console.log(`${def.id.padEnd(10)} v=${vel.toFixed(2)} len=${(L.length / sr).toFixed(2)}s peak=${db(s.peak)}dB rms300=${db(s.rms)}dB`);
+    const ms = performance.now() - t0;
+    const s = stats(L, R);
+    console.log(`${def.id.padEnd(10)} v=${vel.toFixed(2)} len=${(L.length / sr).toFixed(2).padStart(5)}s peak=${db(s.peak)}dB rms300=${db(s.head)}dB maxrms300=${db(s.max)}dB render=${ms.toFixed(0).padStart(4)}ms`);
     writeFileSync(join(outDir, `${def.id}_${Math.round(vel * 100)}.wav`), wav(L, R));
   }
 }

@@ -349,3 +349,88 @@ body.playing .pad:nth-child(3n) .pad-icon svg { animation-duration: 3.1s; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ------------------------------------------------ 功徳カウンター */
+.kudoku {
+  position: absolute; left: 20px; top: 34px;
+  font-family: var(--mincho); color: var(--muted); letter-spacing: 0.15em;
+  padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px;
+}
+.kudoku b { color: var(--gold-hi); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.pad, .enso-wrap, .sutra { position: relative; }
+.float {
+  position: absolute; top: 18%; z-index: 3;
+  font: 700 0.85rem var(--mincho); color: var(--gold-hi); white-space: nowrap;
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.8), 0 0 14px var(--glow);
+  pointer-events: none; transform: translateX(-50%);
+  animation: floatUp 0.9s ease-out forwards;
+}
+.float.big { font-size: 1.5rem; top: 30%; color: #fff1c4; animation-duration: 1.6s; }
+@keyframes floatUp { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -46px) scale(1.05); } }
+
+.toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 50;
+  transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  background: rgba(30, 24, 18, 0.95); border: 1px solid var(--gold); border-radius: 999px;
+  padding: 10px 22px; font-family: var(--mincho); color: var(--gold-hi);
+  transition: opacity 0.3s, transform 0.3s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 後光（功徳 1,000 以上） */
+.halo { position: absolute; inset: -30px; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: repeating-conic-gradient(rgba(255, 220, 140, 0.22) 0 6deg, transparent 6deg 15deg);
+  -webkit-mask: radial-gradient(circle, transparent 40%, #000 55%, transparent 72%);
+  mask: radial-gradient(circle, transparent 40%, #000 55%, transparent 72%); }
+body.enlightened .halo { opacity: 1; animation: haloSpin 40s linear infinite; }
+body.enlightened .kudoku { border-color: var(--gold); box-shadow: 0 0 14px var(--glow); }
+@keyframes haloSpin { to { transform: rotate(360deg); } }
+
+/* ------------------------------------------------ 成仏 */
+.jobutsu {
+  border: 1px solid var(--shu); border-radius: 999px; padding: 6px 16px;
+  background: linear-gradient(180deg, #c7553a, #8e2f1d); color: #fff3e0;
+  font-family: var(--mincho); font-weight: 700; letter-spacing: 0.2em;
+  box-shadow: 0 4px 14px rgba(180, 71, 47, 0.35);
+}
+.jobutsu kbd { color: #fff3e0; border-color: rgba(255, 255, 255, 0.35); letter-spacing: 0; }
+.jobutsu:hover { filter: brightness(1.1); }
+body.building .jobutsu { animation: buzz 0.12s linear infinite; }
+body.building .enso { animation: ensoBuild 0.25s ease-in-out infinite; }
+body.building .pad-icon svg { animation: buzz 0.14s linear infinite; }
+@keyframes buzz { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1px, -1px); } 50% { transform: translate(-1px, 1px); } 75% { transform: translate(1px, 1px); } }
+@keyframes ensoBuild { 50% { transform: scale(1.04); filter: brightness(1.4); } }
+.flash {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+  font: 700 clamp(5rem, 22vw, 14rem) var(--mincho); color: #fff4d2; letter-spacing: 0.1em;
+  background: radial-gradient(circle, rgba(255, 230, 170, 0.55), rgba(255, 200, 110, 0.15) 45%, transparent 70%);
+  text-shadow: 0 0 40px rgba(255, 210, 120, 0.9);
+  opacity: 0; pointer-events: none;
+}
+.flash.go { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { opacity: 0; transform: scale(1.4); } 8% { opacity: 1; transform: scale(1); } 60% { opacity: 0.8; } 100% { opacity: 0; transform: scale(0.96); } }
+
+/* ------------------------------------------------ 般若心経 RTA */
+.sutra { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 24px; }
+.sutra-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; }
+.sutra-head h2 { margin: 0; font-size: 1.1rem; letter-spacing: 0.2em; color: var(--gold-hi); }
+.sutra-stats { display: flex; gap: 22px; margin: 0; }
+.sutra-stats div { display: flex; gap: 8px; align-items: baseline; }
+.sutra-stats dt { color: var(--muted); font-size: 0.8rem; }
+.sutra-stats dd { margin: 0; font: 700 1.15rem var(--mincho); color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.sutra-text {
+  position: relative; height: 7.6em; overflow-y: auto; margin-top: 12px; scroll-behavior: smooth;
+  font: 500 1.5rem/1.75 var(--mincho); letter-spacing: 0.08em; color: rgba(236, 227, 211, 0.35);
+}
+.sutra-text .gap { display: inline-block; width: 0.6em; }
+.sutra-text .read { color: var(--text); }
+.sutra-text .now { color: var(--bg); background: var(--gold-hi); border-radius: 4px; }
+.rta-result { margin: 8px 0 0; color: var(--gold); font-family: var(--mincho); min-height: 1.5em; }
+
+@media (max-width: 720px) {
+  .kudoku { position: static; display: inline-block; margin-bottom: 6px; }
+  .sutra-text { font-size: 1.25rem; }
+}
+.sutra-stats { flex-wrap: wrap; gap: 4px 18px; }
+.sutra-stats dt { white-space: nowrap; }
+.sutra-stats dd { white-space: nowrap; }
