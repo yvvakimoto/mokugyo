@@ -6,6 +6,9 @@ const BUFFER_INSTRUMENTS = INSTRUMENTS.filter((d) => d.kind === 'buffer');
 const layersOf = (def) => def.layers ?? BUFFER_LAYERS;
 const variantsOf = (def) => def.variants ?? 3;
 const WARM_LAYER_ORDER = [1, 2, 0]; // よく使う中くらいの強さから用意する
+// 同じ楽器を重ねて鳴らせる数。超えたら最も古い音をすばやく消す（速い連打で発振器が数百も溜まり、音が途切れるのを防ぐ）
+const MAX_VOICES = { mokugyo_l: 4, mokugyo: 4, hyoshigi: 4, taiko: 3, keisu: 3, rin: 3, inkin: 3, bonsho: 2 };
+const VOICE_FLOOR = 1e-4; // これより小さくなった倍音は止める（約 -80 dB）
 
 export class Engine {
   constructor() {
@@ -23,6 +26,7 @@ export class Engine {
     this.choked = {}; // choke な楽器の、いま鳴っている音
     this.pulseCache = new Map();
     this.active = new Set();
+    this.voices = {}; // 楽器ごとの鳴っている声 [{ end, gains, oscs }]
     this.onHit = null;
   }
 
@@ -121,24 +125,32 @@ export class Engine {
         seed: (this.rng() * 2 ** 31) >>> 0,
         sampleRate: this.ctx.sampleRate,
       });
-      this.playSpec(spec, t, this.buses[id]);
+      this.playSpec(spec, t, this.buses[id], id);
     }
     this.onHit?.(id, t, velocity);
   }
 
-  playSpec(spec, t, dest) {
+  playSpec(spec, t, dest, id) {
     const ctx = this.ctx;
+    if (id) this.limitVoices(id, t);
     const merger = ctx.createChannelMerger(2);
     merger.connect(dest);
     let end = t;
+    // 発音が終わったら、この声のノード（ゲイン・フィルター・マージャー）を外す。
+    // 外さないと無音のノードが楽器のバスにつながったまま溜まり、速い曲では処理が追いつかず音が途切れる
+    const voice = { start: t, end: t, gains: [], nodes: [], parts: [merger], left: 0 };
+    const done = () => { if (--voice.left === 0) for (const n of voice.parts) { try { n.disconnect(); } catch { /* 済 */ } } };
     for (const p of spec.partials) {
+      // 聞こえないほど小さい倍音は作らず、小さい倍音は早めに止める
+      const pk = Math.max(Math.abs(p.aL), Math.abs(p.aR)) * spec.gain;
+      if (pk < VOICE_FLOOR) continue;
       const osc = ctx.createOscillator();
       osc.frequency.value = p.f;
       if (spec.glide) {
         osc.frequency.setValueAtTime(p.f * (1 + spec.glide.amount), t);
         osc.frequency.setTargetAtTime(p.f, t, spec.glide.tau);
       }
-      const stopAt = t + p.attack + p.tau * 6.5;
+      const stopAt = t + p.attack + p.tau * Math.min(6.5, Math.log(pk / VOICE_FLOOR));
       for (const [amp, ch] of [[p.aL, 0], [p.aR, 1]]) {
         const g = ctx.createGain();
         const peak = amp * spec.gain;
@@ -146,10 +158,15 @@ export class Engine {
         g.gain.linearRampToValueAtTime(peak, t + p.attack);
         g.gain.setTargetAtTime(0, t + p.attack, p.tau);
         osc.connect(g).connect(merger, 0, ch);
+        voice.gains.push(g);
+        voice.parts.push(g);
       }
       osc.start(t);
       osc.stop(stopAt);
-      this.track(osc, stopAt);
+      voice.left++;
+      this.track(osc, stopAt, done);
+      voice.nodes.push(osc);
+      voice.parts.push(osc);
       end = Math.max(end, stopAt);
     }
     for (const nz of spec.noises) {
@@ -170,7 +187,12 @@ export class Engine {
       const stopAt = t + nz.decay * 9 + 0.01;
       src.start(t, this.rng() * 1.5);
       src.stop(stopAt);
-      this.track(src, stopAt);
+      voice.left++;
+      this.track(src, stopAt, done);
+      voice.gains.push(g);
+      voice.nodes.push(src);
+      voice.parts.push(src, f, g);
+      end = Math.max(end, stopAt);
     }
     if (spec.pulse) {
       const key = Math.round(spec.pulse.width * 1e5);
@@ -189,14 +211,35 @@ export class Engine {
       g.connect(merger, 0, 0);
       g.connect(merger, 0, 1);
       src.start(t);
+      voice.left++;
+      src.onended = done;
+      voice.parts.push(src, g);
     }
+    if (!voice.left) merger.disconnect();
+    voice.end = end;
+    if (id) (this.voices[id] ??= []).push(voice);
     return end;
   }
 
-  track(node, end) {
+  /** id の楽器の声が上限に達していたら、古いものから時刻 t で素早く消す */
+  limitVoices(id, t) {
+    const max = MAX_VOICES[id];
+    const list = this.voices[id];
+    if (!max || !list) return;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].end <= t) list.splice(i, 1);
+    // 先読みで予約済みの（t より後に始まる）声は消さない。始まっているものを古い順に
+    list.sort((a, b) => a.start - b.start);
+    while (list.length >= max && list[0].start <= t) {
+      const v = list.shift();
+      for (const g of v.gains) g.gain.setTargetAtTime(0, t, 0.012);
+      for (const n of v.nodes) { try { n.stop(t + 0.08); } catch { /* 済 */ } }
+    }
+  }
+
+  track(node, end, onEnd) {
     const item = { node, end };
     this.active.add(item);
-    node.onended = () => this.active.delete(item);
+    node.onended = () => { this.active.delete(item); onEnd?.(); };
   }
   prune() {
     if (!this.ctx) return;
@@ -214,6 +257,7 @@ export class Engine {
     setTimeout(() => {
       for (const it of this.active) { try { it.node.stop(); } catch { /* 済 */ } }
       this.active.clear();
+      this.voices = {};
       const n2 = this.ctx.currentTime;
       this.fader.gain.cancelScheduledValues(n2);
       this.fader.gain.setValueAtTime(1, n2 + 0.05);
@@ -407,7 +451,7 @@ export class Engine {
     src.connect(g).connect(this.buses[id]);
     src.start(t);
     const end = t + buf.duration / rate;
-    this.track(src, end);
+    this.track(src, end, () => { try { g.disconnect(); } catch { /* 済 */ } });
     if (def.choke) {
       // 口や貝はひとつ: 鳴らし直したら前の音は素早く引っ込める
       const prev = this.choked[id];
