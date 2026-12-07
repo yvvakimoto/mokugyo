@@ -73,15 +73,15 @@
   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
   mix-blend-mode: multiply; opacity: 0.55;
 }
-.game-stage.danger .game-scan { opacity: 0.9; animation: game-scan-roll 0.5s steps(4) infinite; }
+.game-stage.is-danger .game-scan { opacity: 0.9; animation: game-scan-roll 0.5s steps(4) infinite; }
 @keyframes game-scan-roll { to { background-position: 0 12px; } }
 .game-flash { opacity: 0; background: #fff6dc; }
-.game-stage.flash .game-flash { animation: game-flash 1.6s ease-out; }
+.game-stage.is-flash .game-flash { animation: game-flash 1.6s ease-out; }
 @keyframes game-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
-.game-stage.hurt .game-flash { background: #a00000; animation: game-hurt 0.3s ease-out; }
+.game-stage.is-hurt .game-flash { background: #a00000; animation: game-hurt 0.3s ease-out; }
 @keyframes game-hurt { 0% { opacity: 0.28; } 100% { opacity: 0; } }
 .game-black { opacity: 0; background: #000; }
-.game-stage.blackout .game-black {
+.game-stage.is-blackout .game-black {
   opacity: 1;
   background:
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 5px),
@@ -103,7 +103,7 @@
 .game-bar i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.18s ease-out; }
 .game-gauge.is-onnen .game-bar i { background: linear-gradient(90deg, #5a0c0c, #ff3b2a); box-shadow: 0 0 10px #ff2a1a; }
 .game-gauge.is-jobutsu .game-bar i { transform-origin: right; background: linear-gradient(270deg, #8a6a2a, #ffe9a8); box-shadow: 0 0 10px #ffd870; }
-.game-stage.danger .game-gauge.is-onnen { animation: game-throb 0.35s ease-in-out infinite alternate; }
+.game-stage.is-danger .game-gauge.is-onnen { animation: game-throb 0.35s ease-in-out infinite alternate; }
 @keyframes game-throb { to { filter: brightness(1.7); } }
 .game-score { text-align: center; min-width: 7em; }
 .game-score b { display: block; font-size: 1.5rem; line-height: 1.1; color: #fff4dc; font-variant-numeric: tabular-nums; letter-spacing: 0.05em; }
@@ -139,7 +139,7 @@
   position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; color: #fff4dc;
   text-shadow: 0 0 24px rgba(0, 0, 0, 0.9), 0 2px 6px #000;
 }
-.game-stage.has-result .game-banner { opacity: 0.25; transition: opacity 0.4s; }
+.game-stage.is-has-result .game-banner { opacity: 0.25; transition: opacity 0.4s; }
 .game-banner b { font-size: clamp(3rem, 12vw, 7rem); line-height: 1.1; letter-spacing: 0.15em; text-indent: 0.15em; }
 .game-banner small { font: 400 1rem var(--gothic); letter-spacing: 0.4em; color: var(--muted); }
 .game-banner.is-count b { color: var(--gold-hi); opacity: 0.9; }
@@ -199,6 +199,8 @@
   .game-counts { grid-template-columns: repeat(3, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .game-stage.danger .game-scan, .game-stage.danger .game-gauge.is-onnen, .game-banner.is-tatari b, .game-stage.blackout .game-black { animation: none; }
-  .game-stage.hurt .game-flash { animation: none; }
+  .game-stage.is-danger .game-scan, .game-stage.is-danger .game-gauge.is-onnen, .game-banner.is-tatari b, .game-stage.is-blackout .game-black { animation: none; }
+  .game-stage.is-hurt .game-flash { animation: none; }
 }
+/* 低い画面でも結果のボタンまで届くように */
+.game-result { max-height: calc(100% - 16px); overflow-y: auto; }

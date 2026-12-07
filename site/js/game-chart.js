@@ -2,11 +2,14 @@
 import { INSTRUMENTS } from './synth.js';
 import { RES, SLOTS } from './sequencer.js';
 
-// レーンはホームポジションのキー。laneGap: 同じレーンの最小間隔（秒）、anyGap: 別レーンとの最小間隔、chord: 同時押しの上限
+// レーンはホームポジションのキー（荒行は上の段も）。laneGap: 同じレーンの最小間隔（秒）、anyGap: 別レーンとの最小間隔、chord: 同時押しの上限
 export const DIFFS = [
   { id: 'shoshin', name: '初心', note: 'やさしい', codes: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], laneGap: 0.45, anyGap: 0.3, chord: 2, approach: 2.3 },
   { id: 'shugyo', name: '修行', note: 'ふつう', codes: ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'], laneGap: 0.26, anyGap: 0.14, chord: 2, approach: 2.0 },
-  { id: 'aragyo', name: '荒行', note: 'むずかしい', codes: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon'], laneGap: 0.125, anyGap: 0.06, chord: 3, approach: 1.7 },
+  // 荒行は全 14 楽器。キーボードの並び（上の段は中段のあいだ）どおり左から Q A W S E D F | U J I K O L ;
+  { id: 'aragyo', name: '荒行', note: '全楽器・むずかしい',
+    codes: ['KeyQ', 'KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyU', 'KeyJ', 'KeyI', 'KeyK', 'KeyO', 'KeyL', 'Semicolon'],
+    laneGap: 0.125, anyGap: 0.06, chord: 3, approach: 1.7 },
 ];
 
 const BY_CODE = Object.fromEntries(INSTRUMENTS.map((d) => [d.code, d]));

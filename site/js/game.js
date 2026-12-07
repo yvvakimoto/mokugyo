@@ -10,7 +10,11 @@ const BEST = 'mokugyo-game-best-v1';  // { `${songId}|${diffId}`: { score, combo
 const WIN = [0.035, 0.08, 0.12];      // 極・良・可（秒、±）
 const GRADES = ['極', '良', '可', '不可', '空打ち'];
 const GRADE_CLASS = ['goku', 'ryo', 'ka', 'fuka', 'kara'];
-const LANE_COLORS = { KeyA: '#ff5d52', KeyS: '#ff9d3c', KeyD: '#f2d64a', KeyF: '#7fd95f', KeyJ: '#4ed1c8', KeyK: '#5c9bff', KeyL: '#b07cff', Semicolon: '#ff74c0' };
+const LANE_COLORS = {
+  KeyA: '#ff5d52', KeyS: '#ff9d3c', KeyD: '#f2d64a', KeyF: '#7fd95f', KeyJ: '#4ed1c8', KeyK: '#5c9bff', KeyL: '#b07cff', Semicolon: '#ff74c0',
+  // 上の段（声と飾り）は淡い色で、中段のレーンと見分ける
+  KeyQ: '#ffc2a8', KeyW: '#ffe3a0', KeyE: '#d8f0b0', KeyU: '#b8eee8', KeyI: '#c8d8ff', KeyO: '#f0c8ff',
+};
 const KANSUJI = ['', '一', '二', '三', '四'];
 const BPM_MIN = 20, BPM_MAX = 600;
 
@@ -353,7 +357,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
       jobutsu -= gainUnit * 0.4;
       scene?.miss(l, 1);
       voice.croak(onnen);
-      bump(el.stage, 'hurt');
+      bump(el.stage, 'is-hurt');
     } else {
       onnen += missPen * 0.35;
       scene?.miss(-1, 0.4);
@@ -386,8 +390,8 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
     seq.stop();
     voice.scream(0.42);
     later(() => { voice.stop(); hush(); }, 430);
-    el.stage.classList.add('over');
-    later(() => { el.stage.classList.add('blackout'); banner('祟られた', 'tatari', '怨念が溢れた…'); }, 760);
+    el.stage.classList.add('is-over');
+    later(() => { el.stage.classList.add('is-blackout'); banner('祟られた', 'tatari', '怨念が溢れた…'); }, 760);
     later(() => showResult('over'), 2100);
   }
 
@@ -397,7 +401,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
     const st = heardNow() - t0;
     scene?.scatter(chart.notes, head, st, diff.approach);
     for (const nt of chart.notes) if (!nt.done) nt.done = 1;
-    el.stage.classList.add('ascend');
+    el.stage.classList.add('is-ascend');
     banner('', '', '');
     // ドロップ（8 拍の盛り上げ + 1 拍の無音 + ドーン）。遅すぎる・速すぎる曲は伴奏を止めて、ほどよい速さで
     const real = gs.bpm;
@@ -420,7 +424,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
     seq.stop();
     voice.stop();
     scene?.flashBurst();
-    bump(el.stage, 'flash');
+    bump(el.stage, 'is-flash');
     banner('成仏した', 'jobutsu', '南無…');
     try { onJobutsu?.(); } catch (err) { console.warn(err); }
     later(() => showResult('clear'), 2400);
@@ -483,7 +487,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
         <button type="button" class="ghost game-back">曲選択へ<kbd>Esc</kbd></button>
       </div>`;
     el.result.hidden = false;
-    el.stage.classList.add('has-result');
+    el.stage.classList.add('is-has-result');
     el.result.querySelector('.game-retry-play').focus({ preventScroll: true });
   }
 
@@ -496,7 +500,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
       el.onnenBar.firstElementChild.style.transform = `scaleX(${o / 1000})`;
       el.onnenBar.setAttribute('aria-valuenow', Math.round(o / 10));
       el.vignette.style.opacity = 0.9 * (o / 1000) ** 1.7;
-      el.stage.classList.toggle('danger', o > 700);
+      el.stage.classList.toggle('is-danger', o > 700);
     }
     if (force || j !== hudState.j) {
       hudState.j = j;

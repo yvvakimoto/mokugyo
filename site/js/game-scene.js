@@ -329,7 +329,7 @@ export class GameScene {
   setLanes(lanes) {
     this.lanes = lanes;
     const n = lanes.length;
-    this.laneW = n <= 4 ? 1.9 : n <= 6 ? 1.5 : 1.2;
+    this.laneW = n <= 4 ? 1.9 : n <= 6 ? 1.5 : n <= 8 ? 1.2 : 0.72;
     this.trackW = this.laneW * n;
     this.press = new Array(n).fill(0);
     this.pulse = new Array(n).fill(0);
