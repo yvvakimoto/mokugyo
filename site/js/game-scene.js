@@ -5,6 +5,12 @@ import * as THREE from 'three';
 const Z_SPAWN = 34;   // 音符が現れる距離
 const WELL_Z = -38;
 const TRACK_NEAR = 2.3;
+// 二段のレーン（荒行）: キーボード上の位置。x はキー 1 つ分を 1、上の段は中段より 1/4 キー左。row 1 = 上の段
+const KEY_POS = {
+  KeyQ: [-0.25, 1], KeyW: [0.75, 1], KeyE: [1.75, 1], KeyU: [4.75, 1], KeyI: [5.75, 1], KeyO: [6.75, 1],
+  KeyA: [0, 0], KeyS: [1, 0], KeyD: [2, 0], KeyF: [3, 0], KeyJ: [5, 0], KeyK: [6, 0], KeyL: [7, 0], Semicolon: [8, 0],
+};
+const DECK_Y = 1.7; // 上の段の高さ
 const MAX_NOTES = 256;
 const MAX_PARTICLES = 700;
 
@@ -325,12 +331,24 @@ export class GameScene {
   }
 
   // ------------------------------------------------------------ レーン
-  /** lanes: [{ key, name, color }] */
+  /** lanes: [{ code, key, name, color }]。上の段のキー（Q W E U I O）があれば、上の段は一段高いレーンになる */
   setLanes(lanes) {
     this.lanes = lanes;
     const n = lanes.length;
-    this.laneW = n <= 4 ? 1.9 : n <= 6 ? 1.5 : n <= 8 ? 1.2 : 0.72;
-    this.trackW = this.laneW * n;
+    this.twoTier = lanes.some((l) => KEY_POS[l.code]?.[1] === 1);
+    if (this.twoTier) {
+      // キーボードの並びどおり: 中段は地面、上の段は宙に浮いた二階のレーン
+      this.laneW = 1.08;
+      const cx = 4; // 中段 A〜; の真ん中
+      this.lx = lanes.map((l) => ((KEY_POS[l.code]?.[0] ?? 0) - cx) * this.laneW);
+      this.ly = lanes.map((l) => (KEY_POS[l.code]?.[1] === 1 ? DECK_Y : 0));
+      this.trackW = 9 * this.laneW;
+    } else {
+      this.laneW = n <= 4 ? 1.9 : n <= 6 ? 1.5 : 1.2;
+      this.lx = lanes.map((_, i) => (i - (n - 1) / 2) * this.laneW);
+      this.ly = lanes.map(() => 0);
+      this.trackW = this.laneW * n;
+    }
     this.press = new Array(n).fill(0);
     this.pulse = new Array(n).fill(0);
     const g = this.laneGroup;
@@ -363,10 +381,45 @@ export class GameScene {
       g.add(e);
     }
     const divMat = new THREE.MeshBasicMaterial({ color: 0x7a6238, transparent: true, opacity: 0.55 });
-    for (let i = 1; i < n; i++) {
+    const divider = (x, y) => {
       const d = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, len), divMat);
-      d.position.set(-W / 2 + i * lw, 0.01, TRACK_NEAR - len / 2);
+      d.position.set(x, y + 0.01, TRACK_NEAR - len / 2);
       g.add(d);
+    };
+    if (!this.twoTier) {
+      for (let i = 1; i < n; i++) divider(-W / 2 + i * lw, 0);
+    } else {
+      // 中段: 各レーンの両脇に仕切り（G・H の所は空き）
+      const xs = new Set();
+      lanes.forEach((_, i) => { if (!this.ly[i]) { xs.add((this.lx[i] - lw / 2).toFixed(3)); xs.add((this.lx[i] + lw / 2).toFixed(3)); } });
+      for (const x of xs) if (Math.abs(Math.abs(+x) - W / 2) > 0.05) divider(+x, 0);
+      // 二階: 左右の手ごとに、透ける板の上を流れるレーン。柱で支える
+      const deckMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xc8a070, roughness: 0.7, transparent: true, opacity: 0.72, depthWrite: false });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x8a2a1c, roughness: 0.5, emissive: 0x2a0a05 });
+      for (const side of [-1, 1]) {
+        const idx = lanes.map((_, i) => i).filter((i) => this.ly[i] && Math.sign(this.lx[i] + 0.01) === side);
+        if (!idx.length) continue;
+        const x0 = Math.min(...idx.map((i) => this.lx[i])) - lw / 2, x1 = Math.max(...idx.map((i) => this.lx[i])) + lw / 2;
+        const dw = x1 - x0, mid = (x0 + x1) / 2;
+        const deck = new THREE.Mesh(new THREE.PlaneGeometry(dw, len), deckMat);
+        deck.rotation.x = -Math.PI / 2; deck.position.set(mid, DECK_Y, TRACK_NEAR - len / 2); deck.renderOrder = 1;
+        g.add(deck);
+        for (const ex of [x0, x1]) {
+          const e = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, len), railMat);
+          e.position.set(ex, DECK_Y + 0.03, TRACK_NEAR - len / 2);
+          g.add(e);
+        }
+        for (let k = 1; k < idx.length; k++) divider(x0 + k * lw, DECK_Y);
+        // 朱塗りの柱（鳥居のように）
+        for (const z of [TRACK_NEAR - 0.6, -8, -18, -28]) for (const ex of [x0, x1]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, DECK_Y, 6), railMat);
+          post.position.set(ex, DECK_Y / 2, z);
+          g.add(post);
+        }
+        const dl = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.03, 0.12), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }));
+        dl.position.set(mid, DECK_Y + 0.02, 0);
+        g.add(dl);
+      }
     }
     // 判定線
     const line = new THREE.Mesh(new THREE.BoxGeometry(W, 0.03, 0.14), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }));
@@ -375,12 +428,12 @@ export class GameScene {
 
     this.rings = []; this.glows = []; this.labels = [];
     lanes.forEach((lane, i) => {
-      const x = this.laneX(i);
+      const x = this.laneX(i), y = this.laneY(i);
       const ring = new THREE.Mesh(new THREE.RingGeometry(lw * 0.3, lw * 0.4, 28), new THREE.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.03, 0);
+      ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.03, 0);
       g.add(ring); this.rings.push(ring);
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(lw * 0.96, 9), new THREE.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-      glow.rotation.x = -Math.PI / 2; glow.position.set(x, 0.025, -3.6);
+      glow.rotation.x = -Math.PI / 2; glow.position.set(x, y + 0.025, -3.6);
       g.add(glow); this.glows.push(glow);
       const tex = canvasTex(256, 160, (c, w, h) => {
         c.clearRect(0, 0, w, h);
@@ -396,7 +449,7 @@ export class GameScene {
         c.fillText(lane.name, w / 2, 126);
       });
       const label = new THREE.Mesh(new THREE.PlaneGeometry(lw * 0.92, lw * 0.92 * 0.625), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-      label.rotation.x = -Math.PI / 2; label.position.set(x, 0.03, 1.15);
+      label.rotation.x = -Math.PI / 2; label.position.set(x, y + 0.03, y ? 0.95 : 1.15);
       g.add(label); this.labels.push(label);
     });
 
@@ -439,7 +492,8 @@ export class GameScene {
     this.fit();
   }
 
-  laneX(i) { return (i - (this.lanes.length - 1) / 2) * this.laneW; }
+  laneX(i) { return this.lx?.[i] ?? (i - (this.lanes.length - 1) / 2) * this.laneW; }
+  laneY(i) { return this.ly?.[i] ?? 0; }
 
   disposeGroup(g) {
     g.traverse((o) => {
@@ -479,14 +533,16 @@ export class GameScene {
   }
 
   /** 画面上の x 座標（クライアント座標）から、いちばん近いレーン */
-  laneAt(clientX) {
+  laneAt(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = clientY == null ? null : -(((clientY - rect.top) / rect.height) * 2 - 1);
     this.camera.updateMatrixWorld();
     let best = 0, bd = Infinity;
     for (let i = 0; i < this.lanes.length; i++) {
-      this.v3.set(this.laneX(i), 0, 0.4).project(this.camera);
-      const d = Math.abs(this.v3.x - nx);
+      this.v3.set(this.laneX(i), this.laneY(i), 0.4).project(this.camera);
+      // 二段のときは縦の位置でも選ぶ（上の段は画面の上のほう）
+      const d = Math.abs(this.v3.x - nx) + (this.twoTier && ny != null ? Math.abs(this.v3.y - ny) * 0.6 : 0);
       if (d < bd) { bd = d; best = i; }
     }
     return best;
@@ -495,14 +551,14 @@ export class GameScene {
   // ------------------------------------------------------------ 演出の合図
   pressLane(i) { if (i < this.press.length) this.press[i] = 1; }
   hit(i, grade) {
-    const x = this.laneX(i), c = this.lanes[i].color;
+    const x = this.laneX(i), y = this.laneY(i) + 0.3, c = this.lanes[i].color;
     this.pulse[i] = 1;
-    if (grade === 0) { this.spawn(x, 0.3, 0, c, 16, 4.2, 0.6); this.spawn(x, 0.3, 0, 0xffe6a8, 10, 5.5, 0.7); }
-    else if (grade === 1) this.spawn(x, 0.3, 0, c, 12, 3.6, 0.5);
-    else this.spawn(x, 0.3, 0, c, 5, 2.4, 0.4);
+    if (grade === 0) { this.spawn(x, y, 0, c, 16, 4.2, 0.6); this.spawn(x, y, 0, 0xffe6a8, 10, 5.5, 0.7); }
+    else if (grade === 1) this.spawn(x, y, 0, c, 12, 3.6, 0.5);
+    else this.spawn(x, y, 0, c, 5, 2.4, 0.4);
   }
   miss(i, strength = 1) {
-    if (i >= 0) this.spawn(this.laneX(i), 0.2, 0.3, 0xff2a2a, 7, 2, 0.5, -2);
+    if (i >= 0) this.spawn(this.laneX(i), this.laneY(i) + 0.2, 0.3, 0xff2a2a, 7, 2, 0.5, -2);
     if (!this.reduced) this.shake = Math.min(1, this.shake + 0.35 * strength);
     this.tear = Math.max(this.tear, 0.35 * strength);
     this.glitch = Math.max(this.glitch, 0.25);
@@ -514,7 +570,7 @@ export class GameScene {
       const z = -((nt.t - songTime) / approach) * Z_SPAWN;
       if (z < -Z_SPAWN) break;
       if (nt.done) continue;
-      this.spawn(this.laneX(nt.lane), 0.4, z, 0xffe2a0, 5, 1.5, 1.2, 1.5);
+      this.spawn(this.laneX(nt.lane), this.laneY(nt.lane) + 0.4, z, 0xffe2a0, 5, 1.5, 1.2, 1.5);
       c++;
     }
   }
@@ -625,7 +681,7 @@ export class GameScene {
         const grow = clamp((z + Z_SPAWN) / 4) * k;
         const x = this.laneX(nt.lane);
         const missed = nt.done === 2;
-        const y = missed ? lw * 0.26 - (z > 0 ? z * 0.12 : 0) : lw * 0.26 * k + Math.sin(songTime * 6 + i) * 0.02;
+        const y = this.laneY(nt.lane) + (missed ? lw * 0.26 - (z > 0 ? z * 0.12 : 0) : lw * 0.26 * k + Math.sin(songTime * 6 + i) * 0.02);
         m.makeScale(lw * 0.8 * grow, lw * 0.52 * grow, lw * 0.66 * grow);
         m.setPosition(x, y, z);
         mesh.setMatrixAt(c, m);

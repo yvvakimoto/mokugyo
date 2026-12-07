@@ -278,7 +278,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
     el.stage.className = 'game-stage';
     el.banner.textContent = ''; el.banner.className = 'game-banner';
     el.songName.textContent = `${song.name}・${diff.name}`;
-    scene.setLanes(chart.lanes.map((l) => ({ key: l.key, name: l.name, color: LANE_COLORS[l.code] })));
+    scene.setLanes(chart.lanes.map((l) => ({ code: l.code, key: l.key, name: l.name, color: LANE_COLORS[l.code] })));
     fitStage();
     hud(true);
 
@@ -600,7 +600,7 @@ export function createGame({ engine, root, songs, getCustomSong, onJobutsu, onEx
   el.canvas.addEventListener('pointerdown', (e) => {
     if (!scene || !chart || (phase !== 'play' && phase !== 'ascend')) return;
     e.preventDefault();
-    hitLane(scene.laneAt(e.clientX), e.timeStamp || performance.now());
+    hitLane(scene.laneAt(e.clientX, e.clientY), e.timeStamp || performance.now());
   });
   el.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
