@@ -72,7 +72,7 @@ function barModes(f1, ratio, amp, taus) {
  */
 export const INSTRUMENTS = [
   {
-    id: 'mokugyo_l', name: '大木魚', reading: 'おおもくぎょ', key: 'A', kind: 'modal', pitched: true,
+    id: 'mokugyo_l', name: '大木魚', reading: 'おおもくぎょ', key: 'S', code: 'KeyS', kind: 'modal', pitched: true,
     desc: '本堂に据える大きな木魚。低く柔らかい「ボコッ」',
     f0: 205, modes: mokugyoModes(1.55), fc: [520, 2300], tc: [0.0034, 0.0016], sizeTau: 0.7,
     velCurve: 1.3, freqJitter: 0.003, ampJitter: 0.13,
@@ -83,7 +83,7 @@ export const INSTRUMENTS = [
     pulse: 0.22, gain: 0.55, pan: -0.12,
   },
   {
-    id: 'mokugyo', name: '木魚', reading: 'もくぎょ', key: 'S', kind: 'modal', pitched: true,
+    id: 'mokugyo', name: '木魚', reading: 'もくぎょ', key: 'D', code: 'KeyD', kind: 'modal', pitched: true,
     desc: '読経の拍を刻む中型の木魚。「ポク」',
     f0: 390, modes: mokugyoModes(1.0), fc: [800, 3600], tc: [0.0024, 0.0011], sizeTau: 0.7,
     velCurve: 1.3, freqJitter: 0.003, ampJitter: 0.13,
@@ -94,7 +94,7 @@ export const INSTRUMENTS = [
     pulse: 0.2, gain: 0.5, pan: 0.0,
   },
   {
-    id: 'hyoshigi', name: '拍子木', reading: 'ひょうしぎ', key: 'D', kind: 'modal', pitched: true,
+    id: 'hyoshigi', name: '拍子木', reading: 'ひょうしぎ', key: 'A', code: 'KeyA', kind: 'modal', pitched: true,
     desc: '堅木を打ち合わせる澄んだ「カン」',
     f0: 1180,
     modes: [...barModes(1180, 1, 1, [0.13, 0.05, 0.022, 0.012]), ...barModes(1180, 1.072, 0.8, [0.11, 0.045, 0.02, 0.01])],
@@ -107,7 +107,7 @@ export const INSTRUMENTS = [
     pulse: 0.12, gain: 0.32, pan: 0.18,
   },
   {
-    id: 'keisu', name: '鏧子', reading: 'けいす', key: 'F', kind: 'modal', pitched: true,
+    id: 'keisu', name: '鏧子', reading: 'けいす', key: 'K', code: 'KeyK', kind: 'modal', pitched: true,
     desc: '大きなりん。深く長い余韻とうなり',
     f0: 220,
     modes: bowlModes([1, 0.62, 0.38, 0.22, 0.12, 0.06], [9, 4.8, 2.6, 1.5, 0.9, 0.55], [0.55, 1.3, 2.1, 2.8, 3.4, 4.0]),
@@ -120,7 +120,7 @@ export const INSTRUMENTS = [
     pulse: 0.05, gain: 0.3, pan: 0.32,
   },
   {
-    id: 'rin', name: 'りん', reading: 'りん', key: 'G', kind: 'modal', pitched: true,
+    id: 'rin', name: 'りん', reading: 'りん', key: 'J', code: 'KeyJ', kind: 'modal', pitched: true,
     desc: '仏壇のりん。澄んだ「チーン」',
     f0: 820,
     modes: [
@@ -133,7 +133,7 @@ export const INSTRUMENTS = [
     pulse: 0.0, gain: 0.32, pan: 0.22,
   },
   {
-    id: 'inkin', name: '引磬', reading: 'いんきん', key: 'H', kind: 'modal', pitched: true,
+    id: 'inkin', name: '引磬', reading: 'いんきん', key: 'L', code: 'KeyL', kind: 'modal', pitched: true,
     desc: '柄の付いた小さな鈴。金属棒で打つ高く鋭い音',
     f0: 1490,
     modes: bowlModes([1, 0.5, 0.3, 0.16, 0.08], [2.6, 1.3, 0.75, 0.45, 0.3], [2.2, 3.6, 4.8, 5.5, 6.2]),
@@ -143,12 +143,12 @@ export const INSTRUMENTS = [
     pulse: 0.0, gain: 0.28, pan: -0.28,
   },
   {
-    id: 'nyohachi', name: '鐃鈸', reading: 'にょうはち', key: 'J', kind: 'buffer', render: 'cymbal', pitched: true,
+    id: 'nyohachi', name: '鐃鈸', reading: 'にょうはち', key: 'U', code: 'KeyU', kind: 'buffer', render: 'cymbal', pitched: true,
     desc: '二枚を打ち合わせるシンバル。「ジャーン」',
     gain: 0.6, pan: -0.2, slow: true, // 描画が重い（1 枚 1 秒ほど）ので、他の音の後に用意する
   },
   {
-    id: 'taiko', name: '法鼓', reading: 'ほうく（太鼓）', key: 'K', kind: 'modal', pitched: true,
+    id: 'taiko', name: '法鼓', reading: 'ほうく（太鼓）', key: 'F', code: 'KeyF', kind: 'modal', pitched: true,
     desc: '法要の大太鼓。「ドン」と腹に響く',
     f0: 78,
     modes: [
@@ -166,7 +166,7 @@ export const INSTRUMENTS = [
     pulse: 0.35, gain: 0.3, pan: 0.05,
   },
   {
-    id: 'bonsho', name: '梵鐘', reading: 'ぼんしょう', key: 'L', kind: 'modal', pitched: true,
+    id: 'bonsho', name: '梵鐘', reading: 'ぼんしょう', key: ';', code: 'Semicolon', kind: 'modal', pitched: true,
     desc: '撞木で撞く釣鐘。「ゴーン」と長いうなり',
     f0: 112,
     modes: [1.0, 1.98, 2.62, 3.42, 4.07, 5.16, 6.27, 7.55, 8.93, 10.5].map((r, i) => ({
@@ -190,27 +190,27 @@ export const INSTRUMENTS = [
   // ---- ここから下は事前に描画する音（kind: 'buffer'）。render は BUFFER_RENDERERS の名前。
   //      variants: 変種の数 / choke: 鳴らし直すと前の音を止める（口や貝はひとつ）/ rateJitter: 毎打の再生速度のゆらぎ
   {
-    id: 'horagai', name: '法螺貝', reading: 'ほらがい', key: 'Z', kind: 'buffer', render: 'horagai', pitched: true,
+    id: 'horagai', name: '法螺貝', reading: 'ほらがい', key: 'E', code: 'KeyE', kind: 'buffer', render: 'horagai', pitched: true,
     desc: '山伏が吹く貝のラッパ。「ブオォー」',
     f0: 220, variants: 2, choke: true, gain: 0.4, pan: 0.1,
   },
   {
-    id: 'juzu', name: '数珠', reading: 'じゅず', key: 'X', kind: 'buffer', render: 'juzu', pitched: true,
+    id: 'juzu', name: '数珠', reading: 'じゅず', key: 'Q', code: 'KeyQ', kind: 'buffer', render: 'juzu', pitched: true,
     desc: '珠を擦り合わせる「ジャッ」。細かい刻みに',
     variants: 4, rateJitter: 0.02, gain: 0.5, pan: 0.25,
   },
   {
-    id: 'shakujo', name: '錫杖', reading: 'しゃくじょう', key: 'C', kind: 'buffer', render: 'shakujo', pitched: true,
+    id: 'shakujo', name: '錫杖', reading: 'しゃくじょう', key: 'W', code: 'KeyW', kind: 'buffer', render: 'shakujo', pitched: true,
     desc: '杖を突くと頭の輪が鳴る。「シャリン」',
     variants: 3, rateJitter: 0.008, gain: 0.6, pan: -0.15,
   },
   {
-    id: 'om', name: 'おーん', reading: '唱和（オーム）', key: 'V', kind: 'buffer', render: 'om', pitched: true,
+    id: 'om', name: 'おーん', reading: '唱和（オーム）', key: 'I', code: 'KeyI', kind: 'buffer', render: 'om', pitched: true,
     desc: '僧侶たちの低い唱和。「おーーん」',
     f0: 110, variants: 2, choke: true, gain: 0.48, pan: 0.0,
   },
   {
-    id: 'katsu', name: '喝！', reading: 'かつ', key: 'N', kind: 'buffer', render: 'katsu', pitched: true,
+    id: 'katsu', name: '喝！', reading: 'かつ', key: 'O', code: 'KeyO', kind: 'buffer', render: 'katsu', pitched: true,
     desc: '人間離れしたハイトーンの絶叫。「カァァーーッツ！」',
     variants: 3, choke: true, gain: 0.72, pan: 0.05,
   },

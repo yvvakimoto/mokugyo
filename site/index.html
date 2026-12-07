@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>木魚 — 仏教の鳴り物</title>
-  <meta name="description" content="木魚・りん・鏧子・引磬・鐃鈸・法鼓・梵鐘・拍子木の音を、物理モデル風の合成でその場で鳴らす BGM 用ウェブアプリ。BPM 指定・キーボード演奏に対応。">
+  <title>木魚DTM — 仏教の鳴り物</title>
+  <meta name="description" content="木魚・りん・鏧子・引磬・鐃鈸・法鼓・梵鐘・拍子木・法螺貝などの音を、物理モデル風の合成でその場で鳴らす。再生・打ち込み（DTM）・音ゲーの 3 つのモード。">
   <meta name="theme-color" content="#16120f">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23c9a45c' stroke-width='7' stroke-dasharray='120 30'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,71 +12,132 @@
   <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/icons-extra.css">
+  <link rel="stylesheet" href="css/game.css">
+  <!-- 音ゲーの 3D 描画（音ゲーを開いたときだけ読み込む） -->
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }</script>
 </head>
-<body>
+<body data-mode="play">
   <header class="site-header">
     <div id="kudoku" class="kudoku" title="これまでに打った数。108 ごとに煩悩がひとつ消えます">功徳 <b id="kudoku-n">0</b></div>
-    <h1>木魚<span class="en">mokugyo</span></h1>
-    <button id="open-settings" class="ghost settings-btn" type="button" aria-haspopup="dialog">詳細設定</button>
+    <h1>木魚<span class="dtm">DTM</span><span class="en">mokugyo DTM</span></h1>
+    <button id="open-settings" class="ghost settings-btn" type="button" aria-haspopup="dialog">設定</button>
+    <nav class="modes" role="tablist" aria-label="モード">
+      <button class="mode-tab" role="tab" type="button" data-mode="play" aria-controls="mode-play">再生</button>
+      <button class="mode-tab" role="tab" type="button" data-mode="dtm" aria-controls="mode-dtm">DTM</button>
+      <button class="mode-tab" role="tab" type="button" data-mode="game" aria-controls="mode-game">音ゲー</button>
+    </nav>
   </header>
 
   <main>
-    <section class="hero" aria-label="再生">
-      <div class="enso-wrap" id="enso-wrap">
-        <div class="halo" aria-hidden="true"></div>
-        <svg id="enso" class="enso" viewBox="0 0 200 200" aria-hidden="true"><path id="enso-path"></path></svg>
-        <button id="play" class="play" type="button" aria-pressed="false">
-          <span class="play-label">開始</span>
-          <span class="play-key">Enter</span>
-        </button>
-      </div>
-
-      <div class="tempo">
-        <div class="bpm-readout">
-          <button id="bpm-down" class="ghost round" type="button" aria-label="テンポを下げる">−</button>
-          <label class="bpm-num">
-            <input id="bpm" type="number" min="20" max="600" step="1" value="84" inputmode="numeric" aria-label="BPM">
-            <span>BPM</span>
-          </label>
-          <button id="bpm-up" class="ghost round" type="button" aria-label="テンポを上げる">＋</button>
+    <!-- ============================================================ 再生 -->
+    <div id="mode-play" class="mode-panel" role="tabpanel" aria-label="再生">
+      <section class="hero" aria-label="再生">
+        <div class="enso-wrap" id="enso-wrap">
+          <div class="halo" aria-hidden="true"></div>
+          <svg id="enso" class="enso" viewBox="0 0 200 200" aria-hidden="true"><path id="enso-path"></path></svg>
+          <button id="play" class="play" type="button" aria-pressed="false">
+            <span class="play-label">開始</span>
+            <span class="play-key">Enter</span>
+          </button>
         </div>
-        <input id="bpm-range" type="range" min="20" max="600" step="1" value="84" aria-label="BPM スライダー">
-        <div class="tempo-row">
-          <button id="tap" class="ghost" type="button">タップ <kbd>T</kbd></button>
-          <span id="bpm-now" class="bpm-now" aria-live="off"></span>
-          <button id="silence" class="ghost" type="button">余韻を止める <kbd>Esc</kbd></button>
-          <button id="jobutsu" class="jobutsu" type="button" title="8 拍かけて盛り上げ、全楽器でドーン">成仏 <kbd>B</kbd></button>
-          <button id="rinne" class="rinne" type="button" title="功徳をゼロに戻して、もう一度生まれ直す（2 回押す）">輪廻 <kbd>R</kbd></button>
+
+        <div class="tempo">
+          <div class="bpm-readout">
+            <button id="bpm-down" class="ghost round" type="button" aria-label="テンポを下げる">−</button>
+            <label class="bpm-num">
+              <input id="bpm" type="number" min="20" max="600" step="1" value="84" inputmode="numeric" aria-label="BPM">
+              <span>BPM</span>
+            </label>
+            <button id="bpm-up" class="ghost round" type="button" aria-label="テンポを上げる">＋</button>
+          </div>
+          <input id="bpm-range" type="range" min="20" max="600" step="1" value="84" aria-label="BPM スライダー">
+          <div class="tempo-row">
+            <button id="tap" class="ghost" type="button">タップ <kbd>T</kbd></button>
+            <span id="bpm-now" class="bpm-now" aria-live="off"></span>
+            <button id="silence" class="ghost" type="button">余韻を止める <kbd>Esc</kbd></button>
+            <button id="jobutsu" class="jobutsu" type="button" title="8 拍かけて盛り上げ、全楽器でドーン">成仏 <kbd>B</kbd></button>
+            <button id="rinne" class="rinne" type="button" title="功徳をゼロに戻して、もう一度生まれ直す（2 回押す）">輪廻 <kbd>R</kbd></button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="sutra" class="sutra" aria-labelledby="sutra-h" hidden>
-      <div class="sutra-head">
-        <h2 id="sutra-h">般若心経 RTA</h2>
-        <dl class="sutra-stats">
-          <div><dt>時間</dt><dd id="rta-time">0:00.00</dd></div>
-          <div><dt>読んだ字</dt><dd id="rta-count">0</dd></div>
-          <div><dt>自己ベスト</dt><dd id="rta-best">—</dd></div>
-        </dl>
-      </div>
-      <div id="sutra-text" class="sutra-text" lang="ja"></div>
-      <p id="rta-result" class="rta-result" aria-live="polite">開始を押すと、木魚の一打ごとに一字ずつ読み進みます。</p>
-    </section>
+      <section id="sutra" class="sutra" aria-labelledby="sutra-h" hidden>
+        <div class="sutra-head">
+          <h2 id="sutra-h">般若心経 RTA</h2>
+          <dl class="sutra-stats">
+            <div><dt>時間</dt><dd id="rta-time">0:00.00</dd></div>
+            <div><dt>読んだ字</dt><dd id="rta-count">0</dd></div>
+            <div><dt>自己ベスト</dt><dd id="rta-best">—</dd></div>
+          </dl>
+        </div>
+        <div id="sutra-text" class="sutra-text" lang="ja"></div>
+        <p id="rta-result" class="rta-result" aria-live="polite">開始を押すと、木魚の一打ごとに一字ずつ読み進みます。</p>
+      </section>
 
-    <section class="block" aria-labelledby="preset-h">
-      <h2 id="preset-h">型</h2>
-      <div id="presets" class="presets" role="radiogroup" aria-labelledby="preset-h"></div>
-      <div class="preset-foot">
-        <p id="preset-desc" class="preset-desc"></p>
-        <button id="copy-url" class="ghost small" type="button">この型の URL をコピー</button>
-      </div>
-    </section>
+      <section class="block" aria-labelledby="preset-h">
+        <h2 id="preset-h">型</h2>
+        <div id="presets" class="presets" role="radiogroup" aria-labelledby="preset-h"></div>
+        <div class="preset-foot">
+          <p id="preset-desc" class="preset-desc"></p>
+          <button id="copy-url" class="ghost small" type="button">この型の URL をコピー</button>
+        </div>
+      </section>
 
-    <section class="block" aria-labelledby="pads-h">
-      <h2 id="pads-h">鳴り物</h2>
-      <div id="pads" class="pads"></div>
-      <p class="hint">クリックかキーで打つ。<kbd>Shift</kbd> で強く、アイコンの上のほうを押すほど強く鳴ります。</p>
+      <section class="block" aria-labelledby="pads-h">
+        <h2 id="pads-h">鳴り物</h2>
+        <div id="pads" class="pads"></div>
+        <p class="hint">クリックかキーで打つ。<kbd>Shift</kbd> で強く、アイコンの上のほうを押すほど強く鳴ります。左手は木の鳴り物、右手は鐘。上の段は声と飾り。</p>
+      </section>
+    </div>
+
+    <!-- ============================================================ DTM -->
+    <div id="mode-dtm" class="mode-panel" role="tabpanel" aria-label="DTM" hidden>
+      <section class="transport" aria-label="再生と型">
+        <button id="dtm-play" class="dtm-play" type="button" aria-pressed="false"><span class="play-label">開始</span> <kbd>Enter</kbd></button>
+        <label class="dtm-bpm"><input id="dtm-bpm" type="number" min="20" max="600" step="1" inputmode="numeric" aria-label="BPM"> BPM</label>
+        <button id="dtm-tap" class="ghost" type="button">タップ <kbd>T</kbd></button>
+        <label class="dtm-kata">型 <select id="dtm-preset"></select></label>
+        <button id="dtm-copy-url" class="ghost small" type="button">URL をコピー</button>
+      </section>
+
+      <section class="card" aria-labelledby="pat-h">
+        <div class="card-head">
+          <h3 id="pat-h">拍の型を編む</h3>
+          <div class="controls">
+            <label>一巡 <select id="beats"></select></label>
+            <label>刻み <select id="subdiv"><option value="1">4 分（拍ごと）</option><option value="2">8 分（裏拍も）</option><option value="4">16 分</option></select></label>
+            <button id="clear" class="ghost" type="button">すべて消す</button>
+          </div>
+        </div>
+        <p class="hint">升目をクリックすると 中 → 強 → 弱 → なし と替わります（右クリックで消去）。編むと「自分の型」になります。</p>
+        <div class="grid-scroll"><div id="grid" class="grid"></div></div>
+      </section>
+
+      <div class="cols">
+        <section class="card" aria-labelledby="human-h">
+          <h3 id="human-h">ノリと揺らぎ</h3>
+          <label class="field">跳ね（スウィング） <span class="val" id="swing-val"></span><input id="swing" type="range" min="0" max="0.6" step="0.01"></label>
+          <label class="field">間の揺らぎ <span class="val" id="ht-val"></span><input id="ht" type="range" min="0" max="30" step="1"></label>
+          <label class="field">強さの揺らぎ <span class="val" id="hv-val"></span><input id="hv" type="range" min="0" max="40" step="1"></label>
+        </section>
+
+        <section class="card" aria-labelledby="ramp-h">
+          <h3 id="ramp-h">緩急</h3>
+          <label class="check"><input id="ramp-on" type="checkbox"> だんだん速く（読経のように）</label>
+          <label class="field">到達テンポ <span class="val" id="ramp-target-val"></span><input id="ramp-target" type="range" min="20" max="600" step="1"></label>
+          <label class="field">かける時間 <span class="val" id="ramp-sec-val"></span><input id="ramp-sec" type="range" min="10" max="900" step="10"></label>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="inst-h">
+        <h3 id="inst-h">楽器ごとの音量と音程（キー）</h3>
+        <div id="inst-settings" class="inst-settings"></div>
+      </section>
+    </div>
+
+    <!-- ============================================================ 音ゲー -->
+    <section id="mode-game" class="game-mode" role="tabpanel" aria-label="音ゲー" hidden>
+      <div id="game-root" class="game-root"></div>
     </section>
   </main>
 
@@ -85,22 +146,9 @@
 
   <dialog id="settings" class="settings" aria-labelledby="settings-h">
     <div class="settings-head">
-      <h2 id="settings-h">詳細設定</h2>
+      <h2 id="settings-h">設定</h2>
       <button id="close-settings" class="ghost round" type="button" aria-label="閉じる">×</button>
     </div>
-
-    <section class="card" aria-labelledby="pat-h">
-      <div class="card-head">
-        <h3 id="pat-h">拍の型を編む</h3>
-        <div class="controls">
-          <label>一巡 <select id="beats"></select></label>
-          <label>刻み <select id="subdiv"><option value="1">4 分（拍ごと）</option><option value="2">8 分（裏拍も）</option><option value="4">16 分</option></select></label>
-          <button id="clear" class="ghost" type="button">すべて消す</button>
-        </div>
-      </div>
-      <p class="hint">升目をクリックすると 中 → 強 → 弱 → なし と替わります（右クリックで消去）。編むと「自分の型」になります。</p>
-      <div class="grid-scroll"><div id="grid" class="grid"></div></div>
-    </section>
 
     <div class="cols">
       <section class="card" aria-labelledby="hall-h">
@@ -108,20 +156,6 @@
         <label class="field">場所 <select id="reverb"></select></label>
         <label class="field">響きの量 <input id="wet" type="range" min="0" max="1" step="0.01"></label>
         <label class="field">全体の音量 <input id="master" type="range" min="0" max="1" step="0.01"></label>
-      </section>
-
-      <section class="card" aria-labelledby="human-h">
-        <h3 id="human-h">ノリと揺らぎ</h3>
-        <label class="field">跳ね（スウィング） <span class="val" id="swing-val"></span><input id="swing" type="range" min="0" max="0.6" step="0.01"></label>
-        <label class="field">間の揺らぎ <span class="val" id="ht-val"></span><input id="ht" type="range" min="0" max="30" step="1"></label>
-        <label class="field">強さの揺らぎ <span class="val" id="hv-val"></span><input id="hv" type="range" min="0" max="40" step="1"></label>
-      </section>
-
-      <section class="card" aria-labelledby="ramp-h">
-        <h3 id="ramp-h">緩急</h3>
-        <label class="check"><input id="ramp-on" type="checkbox"> だんだん速く（読経のように）</label>
-        <label class="field">到達テンポ <span class="val" id="ramp-target-val"></span><input id="ramp-target" type="range" min="20" max="600" step="1"></label>
-        <label class="field">かける時間 <span class="val" id="ramp-sec-val"></span><input id="ramp-sec" type="range" min="10" max="900" step="10"></label>
       </section>
 
       <section class="card" aria-labelledby="sleep-h">
@@ -137,23 +171,21 @@
       </section>
     </div>
 
-    <section class="card" aria-labelledby="inst-h">
-      <h3 id="inst-h">楽器ごとの音量と音程（キー）</h3>
-      <div id="inst-settings" class="inst-settings"></div>
-    </section>
-
     <section class="card keys" aria-labelledby="keys-h">
       <h3 id="keys-h">キー操作</h3>
+      <div class="kbd-map" aria-label="鳴り物のキー配置">
+        <div class="kbd-row top"><span><kbd>Q</kbd>数珠</span><span><kbd>W</kbd>錫杖</span><span><kbd>E</kbd>法螺貝</span><span class="gap"></span><span><kbd>U</kbd>鐃鈸</span><span><kbd>I</kbd>おーん</span><span><kbd>O</kbd>喝！</span></div>
+        <div class="kbd-row home"><span><kbd>A</kbd>拍子木</span><span><kbd>S</kbd>大木魚</span><span><kbd>D</kbd>木魚</span><span><kbd>F</kbd>法鼓</span><span class="gap"></span><span><kbd>J</kbd>りん</span><span><kbd>K</kbd>鏧子</span><span><kbd>L</kbd>引磬</span><span><kbd>;</kbd>梵鐘</span></div>
+      </div>
       <dl>
-        <div><dt><kbd>A</kbd>〜<kbd>L</kbd></dt><dd>各楽器を打つ（<kbd>Shift</kbd> で強打）</dd></div>
-        <div><dt><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>N</kbd></dt><dd>法螺貝・数珠・錫杖・おーん・喝！</dd></div>
+        <div><dt><kbd>Shift</kbd></dt><dd>強く打つ</dd></div>
         <div><dt><kbd>Space</kbd></dt><dd>木魚</dd></div>
         <div><dt><kbd>Enter</kbd> / <kbd>P</kbd></dt><dd>開始・停止</dd></div>
         <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>テンポ ±1（<kbd>Shift</kbd> で ±10）</dd></div>
         <div><dt><kbd>T</kbd></dt><dd>タップでテンポ指定</dd></div>
         <div><dt><kbd>1</kbd>〜<kbd>0</kbd></dt><dd>型を選ぶ</dd></div>
-        <div><dt><kbd>B</kbd></dt><dd>成仏（盛り上げてドーン）</dd></div>
-        <div><dt><kbd>R</kbd></dt><dd>輪廻（功徳をゼロに戻す。2 回押す）</dd></div>
+        <div><dt><kbd>B</kbd> / <kbd>R</kbd></dt><dd>成仏（盛り上げてドーン）／輪廻（功徳をゼロに。2 回押す）</dd></div>
+        <div><dt><kbd>M</kbd></dt><dd>モードを切り替える（再生 → DTM → 音ゲー）</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>余韻を止める／設定を閉じる</dd></div>
       </dl>
       <p class="hint">音はすべて録音ではなく、ブラウザの中で振動の式から合成しています。</p>

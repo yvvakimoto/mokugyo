@@ -9,6 +9,8 @@ const STORE = 'mokugyo-settings-v2';
 const STORE_V1 = 'mokugyo-settings-v1';
 const CELL_LABEL = ['', '弱', '中', '強'];
 const CHAR = { '.': 0, w: 1, m: 2, S: 3 };
+// URL で自分の型を表す楽器の文字（キー配置を変えても、共有済みの URL が壊れないよう固定）
+const URL_LETTER = { mokugyo_l: 'a', mokugyo: 's', hyoshigi: 'd', keisu: 'f', rin: 'g', inkin: 'h', nyohachi: 'j', taiko: 'k', bonsho: 'l', horagai: 'z', juzu: 'x', shakujo: 'c', om: 'v', katsu: 'n' };
 
 // 型（プリセット）。文字列は 1 文字 = 1 刻み。. なし / w 弱 / m 中 / S 強
 // id: URL（?kata=id）で使う名前。marks: 小節線を引く刻みの位置（その型の刻み単位）。省略時は 4 拍ごと。
@@ -92,6 +94,26 @@ const PRESETS = [
       bonsho:    'w.......................................................................................................................',
       katsu:     '.........................................................................................................w..............',
     } },
+  { id: 'bonno-blast', name: '百八煩悩・秒殺ブラスト', tag: 'スピードコア',
+    desc: '木魚は一巡でちょうど百八打。法鼓と拍子木のブラストビートで煩悩を秒で滅し、「喝！」で息継ぎ、108 秒かけて BPM 600 の彼岸へ爆走する寺院スピードコア。',
+    bpm: 300, beats: 32, subdiv: 4, marks: [0, 16, 32, 48, 64, 80, 96, 112],
+    ramp: { on: true, target: 600, seconds: 108 }, reverb: 'shodo', wet: 0.2,
+    p: {
+      bonsho:    'S...............................................................................................................................',
+      keisu:     '................................................................S...............................................................',
+      rin:       '....................................................................w.......m...................................................',
+      inkin:     '......................................w.......w.......w.................................m...m.m.................................',
+      nyohachi:  'm...............................................................m...............................S...............................',
+      horagai:   '................................................................................S...............................................',
+      om:        'm...............................................................S...............................................................',
+      katsu:     '............................................................S...............................................................S...',
+      shakujo:   '........m...............m.......m...............m...................w.......w...m...m...m...m...S.......m.......m.......m.......',
+      juzu:      '..w...w...w...w...w...w...w...w.wmwwwmwwwmwwwmwwwmwwwmwwwmww............................wwwwmmmmmwmwmwmwmwmwmwmwmwmwmwmwmmmm....',
+      taiko:     'S.m.m.m.S.m.m.m.S.m.m.m.S.m.m.mmS...S...S...S.mmS...S...S.mmS...S.......m.......m...m...m.m.m.mmS.m.S.m.S.m.S.mmS.m.S.m.SmSm....',
+      hyoshigi:  '.w.m.w.m.w.m.w.m.w.m.w.m.w.m.mSS....S..w....S.ww....S..w..wwS...........S.......w.w.w.w.wwwwmmSS.m.m.m.m.m.m.m.m.m.m.m.mSSSS....',
+      mokugyo_l: 'S...m...m...m...S...m...m...m.....m...m...m...m...m...m...m.....S..m..m...S..m..m.......m...m.m.S..m..m.S..m..m.S..m..m.S.m.S...',
+      mokugyo:   'SwmwSwmwSwmwSwmwSwmwSwmwSwmwSwmwmwm.mwm.mwm.mwm.mwm.mwm.mwm.mwm.S.m.m.m.m.m.m.m.wwwwwwwwmmmmmmSSSwmwSwmwSwmwSwmwSmmmSmmmSmmm....',
+    } },
 ];
 
 function emptyPattern() {
@@ -159,7 +181,7 @@ function save() {
 // ?kata=hodo-groove           … 型を名前で（番号 ?kata=9 でも可）
 // ?kata=hodo-groove&bpm=120   … テンポだけ変える
 // ?kata=custom&bpm=90&beats=8&sub=2&swing=0.2&s=S.m.m.m.&f=m        … 自分の型
-//    楽器はキーの小文字（a 大木魚, s 木魚, d 拍子木, f 鏧子, g りん, h 引磬, j 鐃鈸, k 法鼓, l 梵鐘）
+//    楽器は URL_LETTER の文字（キー配置とは別に固定。a 大木魚, s 木魚, d 拍子木, f 鏧子 …）
 //    1 文字 = 1 刻み（. なし / w 弱 / m 中 / S 強）。末尾の . は省略できる
 function shareURL() {
   const q = new URLSearchParams();
@@ -178,10 +200,11 @@ function shareURL() {
       let str = '';
       for (let i = 0; i < state.beats * state.subdiv; i++) str += '.wmS'[state.pattern[d.id][i * stride]];
       str = str.replace(/\.+$/, '');
-      if (str) q.set(d.key.toLowerCase(), str);
+      if (str) q.set(URL_LETTER[d.id], str);
     }
     if (state.marks) q.set('marks', state.marks.map((m) => m / stride).join('.'));
   }
+  if (mode !== 'play') q.set('mode', mode);
   return `${location.pathname}?${q.toString().replace(/%2E/g, '.')}`;
 }
 
@@ -203,7 +226,7 @@ function applyURL() {
     const stride = RES / state.subdiv;
     state.pattern = emptyPattern();
     for (const d of INSTRUMENTS) {
-      const str = q.get(d.key.toLowerCase()) ?? '';
+      const str = q.get(URL_LETTER[d.id]) ?? '';
       [...str].slice(0, state.beats * state.subdiv).forEach((ch, i) => { state.pattern[d.id][i * stride] = CHAR[ch] ?? 0; });
     }
     const m = q.get('marks');
@@ -347,8 +370,11 @@ function buildPresets() {
   own.setAttribute('role', 'radio');
   own.dataset.i = -1;
   own.textContent = '自分の型';
-  own.addEventListener('click', () => openSettings());
+  own.addEventListener('click', () => setMode('dtm'));
   wrap.appendChild(own);
+  // DTM の型選び（同じものをセレクトで）
+  $('#dtm-preset').innerHTML = PRESETS.map((pr, i) => `<option value="${i}">${pr.name}${pr.tag ? `（${pr.tag}）` : ''}</option>`).join('')
+    + '<option value="-1">自分の型</option>';
 }
 
 function renderPresetState() {
@@ -359,7 +385,8 @@ function renderPresetState() {
   }
   renderRta();
   const pr = PRESETS[state.preset];
-  $('#preset-desc').textContent = pr ? pr.desc : '詳細設定で編んだ自分の型です。';
+  $('#preset-desc').textContent = pr ? pr.desc : 'DTM で編んだ自分の型です。';
+  $('#dtm-preset').value = String(state.preset);
 }
 
 function fillSelects() {
@@ -433,7 +460,7 @@ function buildInstSettings() {
 function setBpm(v, { fromInput = false } = {}) {
   v = Math.round(Math.min(BPM_MAX, Math.max(20, Number(v) || state.bpm)));
   state.bpm = v;
-  if (!fromInput) $('#bpm').value = v;
+  if (!fromInput) { $('#bpm').value = v; $('#dtm-bpm').value = v; }
   $('#bpm-range').value = v;
   if (state.ramp.delta != null) syncUI(); // 到達テンポ（開始 + 差）の表示を更新
   save();
@@ -449,7 +476,7 @@ function tap() {
     const iv = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
     setBpm(60000 / iv);
   }
-  const b = $('#tap');
+  const b = mode === 'dtm' ? $('#dtm-tap') : $('#tap');
   b.animate([{ background: 'var(--gold-dim)' }, { background: 'transparent' }], { duration: 200 });
 }
 
@@ -463,16 +490,18 @@ async function togglePlay() {
 }
 seq.onStop = () => { updatePlayButton(); clearStepMark(); };
 function updatePlayButton() {
-  const b = $('#play');
-  b.setAttribute('aria-pressed', String(seq.playing));
-  b.querySelector('.play-label').textContent = seq.playing ? '停止' : '開始';
+  for (const b of [$('#play'), $('#dtm-play')]) {
+    b.setAttribute('aria-pressed', String(seq.playing));
+    b.querySelector('.play-label').textContent = seq.playing ? '停止' : '開始';
+  }
   document.body.classList.toggle('playing', seq.playing);
 }
 
 // ---------------------------------------------------------------- 視覚（音と同期）
 const visQueue = [];
 let noKudoku = false; // 輪廻の音は功徳に数えない
-engine.onHit = (id, t, vel) => visQueue.push({ kind: 'hit', id, t, vel, noKudoku });
+// 音ゲー中は伴奏も鳴るので一打ごとには数えない（成仏させたら +100）
+engine.onHit = (id, t, vel) => visQueue.push({ kind: 'hit', id, t, vel, noKudoku: noKudoku || mode === 'game' });
 seq.onStep = (slot, t) => visQueue.push({ kind: 'step', slot, t });
 let markedSlot = -1;
 function clearStepMark() {
@@ -721,6 +750,7 @@ function rampTargetBpm() {
 
 function syncUI() {
   $('#bpm').value = state.bpm;
+  $('#dtm-bpm').value = state.bpm;
   $('#bpm-range').value = state.bpm;
   renderPresetState();
   $('#beats').value = String(state.beats);
@@ -766,12 +796,20 @@ $('#reverb').addEventListener('change', (e) => { state.reverb = e.target.value; 
 $('#wet').addEventListener('input', (e) => { state.wet = +e.target.value; engine.setWet(state.wet); save(); });
 $('#master').addEventListener('input', (e) => { state.master = +e.target.value; engine.setMaster(state.master); save(); });
 $('#swing').addEventListener('input', (e) => { state.swing = +e.target.value; markCustom(); syncUI(); save(); });
-$('#copy-url').addEventListener('click', async () => {
-  const url = new URL(shareURL(), location.href).href;
-  try { await navigator.clipboard.writeText(url); $('#copy-url').textContent = 'コピーしました'; }
-  catch { prompt('この URL をコピーしてください', url); }
-  setTimeout(() => { $('#copy-url').textContent = 'この型の URL をコピー'; }, 1600);
-});
+for (const btn of [$('#copy-url'), $('#dtm-copy-url')]) {
+  const label = btn.textContent;
+  btn.addEventListener('click', async () => {
+    const url = new URL(shareURL(), location.href).href;
+    try { await navigator.clipboard.writeText(url); btn.textContent = 'コピーしました'; }
+    catch { prompt('この URL をコピーしてください', url); }
+    setTimeout(() => { btn.textContent = label; }, 1600);
+  });
+}
+$('#dtm-play').addEventListener('click', togglePlay);
+$('#dtm-tap').addEventListener('click', tap);
+$('#dtm-bpm').addEventListener('input', (e) => { if (e.target.value !== '') { setBpm(e.target.value, { fromInput: true }); $('#bpm').value = state.bpm; } });
+$('#dtm-bpm').addEventListener('change', (e) => setBpm(e.target.value));
+$('#dtm-preset').addEventListener('change', (e) => { const i = +e.target.value; if (i >= 0) applyPreset(i); });
 $('#ht').addEventListener('input', (e) => { state.humanize.time = +e.target.value; syncUI(); save(); });
 $('#hv').addEventListener('input', (e) => { state.humanize.vel = +e.target.value; syncUI(); save(); });
 $('#ramp-on').addEventListener('change', (e) => {
@@ -792,21 +830,105 @@ $('#sleep').addEventListener('change', (e) => { state.sleepMin = +e.target.value
 const dlg = $('#settings');
 function openSettings() {
   if (dlg.open) return;
-  buildGrid();
   dlg.showModal();
 }
 $('#open-settings').addEventListener('click', openSettings);
 $('#close-settings').addEventListener('click', () => dlg.close());
 dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // 外側クリックで閉じる
 
+// ---------------------------------------------------------------- モード（再生 / DTM / 音ゲー）
+const MODES = ['play', 'dtm', 'game'];
+let game = null; // 音ゲーは開いたときに読み込む
+let gameLoading = null;
+function gameSongs() {
+  return PRESETS.map((pr) => ({
+    id: pr.id, name: pr.name, tag: pr.tag, desc: pr.desc, bpm: pr.bpm, beats: pr.beats, subdiv: pr.subdiv,
+    swing: pr.swing ?? 0, pattern: patternFromPreset(pr),
+  }));
+}
+async function loadGame() {
+  if (game) return game;
+  gameLoading ??= import('./game.js').then(({ createGame }) => {
+    game = createGame({
+      engine,
+      root: $('#game-root'),
+      songs: gameSongs(),
+      getCustomSong: () => ({
+        id: 'custom', name: '自分の型', tag: '', desc: 'DTM で編んだ型', bpm: state.bpm, beats: state.beats,
+        subdiv: state.subdiv, swing: state.swing, pattern: state.pattern,
+      }),
+      onJobutsu: () => { showFlash('成仏'); addKudoku(100, $('#game-root')); },
+      onExit: () => setMode('play'),
+    });
+    return game;
+  }).catch((err) => {
+    gameLoading = null;
+    console.error(err);
+    $('#game-root').innerHTML = '<p class="game-error">音ゲーを読み込めませんでした。通信状態を確かめて、もう一度開いてください。</p>';
+    return null;
+  });
+  return gameLoading;
+}
+
+let mode = 'play';
+async function setMode(m, { initial = false } = {}) {
+  if (!MODES.includes(m)) m = 'play';
+  const prev = mode;
+  if (m === prev && !initial) return;
+  mode = m;
+  document.body.dataset.mode = m;
+  $('#mode-play').hidden = m !== 'play';
+  $('#mode-dtm').hidden = m !== 'dtm';
+  $('#mode-game').hidden = m !== 'game';
+  for (const t of document.querySelectorAll('.mode-tab')) {
+    const on = t.dataset.mode === m;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+  }
+  if (prev === 'game' && m !== 'game') game?.close();
+  if (m === 'game') {
+    if (seq.playing) seq.stop(); // 音ゲーは自分の拍で鳴らす
+    const g = await loadGame();
+    if (g && mode === 'game') g.open();
+  }
+  if (m === 'dtm') buildGrid();
+  if (!initial) save();
+}
+for (const t of document.querySelectorAll('.mode-tab')) {
+  t.addEventListener('click', () => setMode(t.dataset.mode));
+  t.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = (MODES.indexOf(mode) + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length;
+    setMode(MODES[i]).then(() => document.querySelector(`.mode-tab[data-mode="${MODES[i]}"]`).focus());
+  });
+}
+setMode(new URLSearchParams(location.search).get('mode') ?? 'play', { initial: true });
+
+function showFlash(text, cls = '') {
+  const fl = $('#flash');
+  fl.textContent = text;
+  fl.classList.remove('go', 'rinne');
+  void fl.offsetWidth;
+  fl.classList.add('go', ...(cls ? [cls] : []));
+}
+
 // ---------------------------------------------------------------- キーボード
-const KEYMAP = Object.fromEntries(INSTRUMENTS.map((d) => [`Key${d.key}`, d.id]));
+const KEYMAP = Object.fromEntries(INSTRUMENTS.map((d) => [d.code, d.id]));
 window.addEventListener('keydown', async (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = e.target.tagName;
   const typing = (tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'TEXTAREA' || tag === 'SELECT';
   if (typing && e.key !== 'Escape') return;
   const isRange = tag === 'INPUT' && e.target.type === 'range';
+
+  if (mode === 'game') {
+    if (dlg.open) return;
+    if (game?.handleKey(e)) { e.preventDefault(); return; }
+    if ((e.key === 'm' || e.key === 'M') && !game?.playing && !e.repeat) setMode('play');
+    return; // 音ゲー中は鳴り物キーもゲームに任せる
+  }
 
   const id = KEYMAP[e.code] ?? (e.code === 'Space' ? 'mokugyo' : null);
   if (id) {
@@ -829,6 +951,8 @@ window.addEventListener('keydown', async (e) => {
       rinne(); break;
     case 't': case 'T':
       tap(); break;
+    case 'm': case 'M':
+      setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]); break;
     case 'Escape':
       if (dlg.open) return; // ダイアログを閉じるのを優先
       engine.silence(); break;
@@ -840,6 +964,8 @@ window.addEventListener('keydown', async (e) => {
       if (/^[0-9]$/.test(e.key)) applyPreset((+e.key + 9) % 10);
   }
 });
+
+window.addEventListener('keyup', (e) => { if (mode === 'game') game?.handleKeyUp?.(e); });
 
 // 画面を閉じても鳴り続けるよう、復帰時に AudioContext を起こす
 document.addEventListener('visibilitychange', () => {
